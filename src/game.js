@@ -148,7 +148,7 @@ export function tick(game, dt) {
     if (d <= CORE_RADIUS + step) {
       const dmg = coreHitDamage(m.coreDmg, { shield: hasShield });
       game.cells -= dmg;
-      events.push({ type: "coreHit", dmg });
+      events.push({ type: "coreHit", dmg, x: m.x, y: m.y });
       game.mobs.splice(i, 1);
     } else {
       m.x -= (m.x / d) * step;
@@ -171,7 +171,7 @@ export function tick(game, dt) {
       const hasCrit = game.perks.includes("crit");
       const hit = rollHit(damage, game.rng, { critChance: hasCrit ? CRIT.chance : 0 });
       target.hp -= hit.damage;
-      events.push({ type: "hit", crit: hit.crit });
+      events.push({ type: "hit", crit: hit.crit, x: target.x, y: target.y });
       if (game.perks.includes("chain")) {
         for (const t of chainTargets(game.mobs, target, CHAIN.radius, CHAIN.count, game.rng)) {
           t.hp -= hit.damage * CHAIN.factor;
@@ -206,7 +206,7 @@ export function tick(game, dt) {
     if (m.hp > 0) continue;
     game.mobs.splice(i, 1);
     game.dopamine += killGold(m.gold, { gold: game.perks.includes("gold") });
-    events.push({ type: "kill", mobType: m.type });
+    events.push({ type: "kill", mobType: m.type, x: m.x, y: m.y });
     if (game.perks.includes("lifesteal")) {
       game.cells = Math.min(CELLS_MAX, game.cells + lifestealHeal(game.perks));
     }
@@ -254,13 +254,20 @@ export function buyStat(game, stat) {
 }
 
 // Выбор драфта: id перка | "skip" (+20) | "gold" (+50, только при пустых offers).
+// КОНФЛИКТ ИМЁН: "gold" — и id перка (Трудотерапия), и токен +50.
+// Разрешение по контексту: offers пуст → +50; offers содержат "gold" → перк.
 export function chooseDraft(game, choice) {
   if (game.phase !== "draft") return false;
   if (choice === "skip") {
     game.dopamine += SKIP_GOLD;
   } else if (choice === "gold") {
-    if (game.draftOffers.length > 0) return false;
-    game.dopamine += EXHAUSTED_GOLD;
+    if (game.draftOffers.length === 0) {
+      game.dopamine += EXHAUSTED_GOLD;
+    } else if (game.draftOffers.includes("gold")) {
+      applyPerk(game, "gold");
+    } else {
+      return false;
+    }
   } else if (PERK_POOL.includes(choice)) {
     applyPerk(game, choice);
   } else {

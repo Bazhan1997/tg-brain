@@ -49,6 +49,8 @@ test("game: прорыв — coreHit, урон ядру без золота; щ�
   const coreHit = events.find((e) => e.type === "coreHit");
   assert.ok(coreHit, "нет события coreHit");
   assert.equal(coreHit.dmg, MOB_BASE.doom.coreDmg);
+  assert.equal(typeof coreHit.x, "number", "у coreHit нет координат для рендера");
+  assert.equal(typeof coreHit.y, "number");
   assert.equal(g.cells, CELLS_START - MOB_BASE.doom.coreDmg);
   assert.equal(g.mobs.length, 0, "моб удалён");
   assert.equal(g.dopamine, before, "золота не начислено");
@@ -76,6 +78,11 @@ test("game: башня стреляет по темпу; килл → золот
   // старт: fireCooldown = 0 → первый выстрел мгновенный
   const ev = tick(g, 0.01);
   assert.ok(ev.some((e) => e.type === "hit"), "нет выстрела");
+  const hitEv = ev.find((e) => e.type === "hit");
+  assert.equal(typeof hitEv.x, "number", "у hit нет координат цели для луча");
+  assert.equal(typeof hitEv.y, "number");
+  const killEv = ev.find((e) => e.type === "kill");
+  assert.ok(killEv && typeof killEv.x === "number", "у kill нет координат");
   assert.equal(g.mobs.length, 1, "ближний умер (урон 5 ≥ hp 5)");
   assert.equal(g.mobs[0].id, 2, "пострадал ближайший, а не дальний");
   assert.equal(g.dopamine, 5, "золото за килл doom");
@@ -125,15 +132,23 @@ test("game: chooseDraft — перк и skip", () => {
   assert.equal(g.dopamine, dBefore + SKIP_GOLD);
   assert.equal(snapshot(g).dopamine, g.dopamine, "startState зафиксирован на новой волне");
 
-  // "gold" при непустых offers → false
+  // "gold" при offers, содержащих перк "gold" — это ПЕРК, не +50
   g.phase = "draft";
   g.draftOffers = ["gold"];
-  assert.equal(chooseDraft(g, "gold"), false);
+  const wBefore = g.wave;
+  assert.equal(chooseDraft(g, "gold"), true, "перк gold должен выбираться");
+  assert.ok(g.perks.includes("gold"));
+  assert.equal(g.wave, wBefore + 1);
   // "gold" при пустых offers → +50
+  g.phase = "draft";
   g.draftOffers = [];
   const d2 = g.dopamine;
   assert.equal(chooseDraft(g, "gold"), true);
   assert.equal(g.dopamine, d2 + EXHAUSTED_GOLD);
+  // "gold" при offers без перка "gold" → false
+  g.phase = "draft";
+  g.draftOffers = ["chain", "splash", "crit"];
+  assert.equal(chooseDraft(g, "gold"), false);
 });
 
 test("game: босс-волна — план содержит boss; его смерть рождает 3 doom", () => {
