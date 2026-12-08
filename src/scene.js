@@ -5,6 +5,7 @@ import { THEME } from "./theme.js";
 import { project, depth, arenaEllipse } from "./iso.js";
 import { DRONE, dronePosition } from "./combat.js";
 import { CORE_RADIUS } from "./waves.js";
+import { CELLS_MAX } from "./game.js";
 import { statValue } from "./economy.js";
 
 const SQRT2 = Math.SQRT2;
@@ -95,6 +96,25 @@ export function drawDish(ctx, view, P) {
   g.addColorStop(1, "rgba(255,255,255,0.01)");
   ctx.fillStyle = g;
   ctx.fill();
+  // Концентрические кольца-«слои» на полу: изометрическая глубина.
+  ctx.strokeStyle = "rgba(255,255,255,0.045)";
+  ctx.lineWidth = 1;
+  for (const rr of [0.25, 0.5, 0.75]) {
+    ellipsePath(ctx, view, cx, cy, rr);
+    ctx.stroke();
+  }
+  // Радиальные спицы от центра к борту.
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const wx = Math.cos(a) * 1;
+    const wy = Math.sin(a) * 1;
+    const p0 = project(view, 0, 0, 0);
+    const p1 = project(view, wx, wy, 0);
+    ctx.beginPath();
+    ctx.moveTo(p0.sx, p0.sy);
+    ctx.lineTo(p1.sx, p1.sy);
+    ctx.stroke();
+  }
   // Неоновая кромка (одноразовая растеризация в слое — shadowBlur не в кадре).
   ctx.strokeStyle = P.glowA;
   ctx.globalAlpha = 0.55;
@@ -124,11 +144,15 @@ function drawPedestal(ctx, view, game, tNow, P) {
   const { cx, cy, scale } = view;
   const pedH = scale * 0.06;
   const pedR = CORE_RADIUS * 1.5;
+  // Красная тревога: клетки на исходе — постамент pulsит danger-цветом.
+  const frac = Math.max(0, Math.min(1, game.cells / CELLS_MAX));
+  const danger = frac < 0.3;
+  const ringColor = danger ? P.danger : P.glowA;
   // Пульсирующее кольцо свечения.
-  const pulse = 0.5 + 0.5 * Math.sin(tNow * 2.4);
+  const pulse = 0.5 + 0.5 * Math.sin(tNow * (danger ? 5 : 2.4));
   ellipsePath(ctx, view, cx, cy, pedR * (1.25 + 0.15 * pulse));
-  ctx.strokeStyle = P.glowA;
-  ctx.globalAlpha = 0.10 + 0.10 * pulse;
+  ctx.strokeStyle = ringColor;
+  ctx.globalAlpha = (danger ? 0.16 + 0.16 * pulse : 0.10 + 0.10 * pulse);
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.globalAlpha = 1;
@@ -142,15 +166,15 @@ function drawPedestal(ctx, view, game, tNow, P) {
   ellipsePath(ctx, view, cx, cy, pedR);
   ctx.fillStyle = "rgba(255,255,255,0.08)";
   ctx.fill();
-  ctx.strokeStyle = P.glowA;
+  ctx.strokeStyle = ringColor;
   ctx.globalAlpha = 0.5;
   ctx.lineWidth = 1.5;
-  glowOn(ctx, P.glowA, 8);
+  glowOn(ctx, ringColor, 8);
   ctx.stroke();
   glowOff(ctx);
   ctx.globalAlpha = 1;
   // 🧠 на постаменте: гало через glow-бюджет; «дыхание» масштабом спрайта.
-  glowOn(ctx, P.glowA, 14);
+  glowOn(ctx, ringColor, 14);
   const breathe = 1 + 0.05 * Math.sin(tNow * 2.4);
   drawEmoji(ctx, THEME.brain, cx, cy - pedH * 0.6, scale * 0.2, breathe);
   glowOff(ctx);
@@ -168,7 +192,20 @@ function drawDrone(ctx, view, game, P) {
   ctx.globalAlpha = 1;
   const pos = dronePosition(game.time, DRONE.orbit, DRONE.angularSpeed);
   const p = project(view, pos.x, pos.y, 0);
+  // Шлейф: затухающие точки позади дрона по орбите.
+  for (let k = 4; k >= 1; k--) {
+    const tp = dronePosition(game.time - k * 0.07, DRONE.orbit, DRONE.angularSpeed);
+    const ts = project(view, tp.x, tp.y, 0);
+    ctx.beginPath();
+    ctx.arc(ts.sx, ts.sy, 2.5 - k * 0.4, 0, Math.PI * 2);
+    ctx.fillStyle = P.accent;
+    ctx.globalAlpha = 0.25 - k * 0.05;
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  glowOn(ctx, P.accent, 8);
   drawEmoji(ctx, "🛰️", p.sx, p.sy, view.scale * 0.09);
+  glowOff(ctx);
 }
 
 function drawMob(ctx, view, m, tNow, P) {

@@ -37,6 +37,20 @@ function paintBackground(x, W, H, P) {
   g.addColorStop(1, "rgba(0,0,0,0)");
   x.fillStyle = g;
   x.fillRect(0, 0, W, H);
+  // Туманности: мягкие цветные пятна глубины (неон-биосинапс).
+  const rnd0 = mulberry(7);
+  for (const [hue, ax] of [[P.glowA, 0.05], [P.glowB, 0.04]]) {
+    for (let i = 0; i < 3; i++) {
+      const nx = rnd0() * W;
+      const ny = rnd0() * H;
+      const nr = Math.min(W, H) * (0.18 + rnd0() * 0.22);
+      const ng = x.createRadialGradient(nx, ny, 0, nx, ny, nr);
+      ng.addColorStop(0, hexA(hue, ax));
+      ng.addColorStop(1, "rgba(0,0,0,0)");
+      x.fillStyle = ng;
+      x.fillRect(nx - nr, ny - nr, nr * 2, nr * 2);
+    }
+  }
   // Дендриты: ветвящиеся кривые от краёв к центру.
   const rnd = mulberry(42);
   x.lineWidth = 1;
@@ -148,6 +162,19 @@ export function createRenderer(canvas, themeParams) {
     ctx.drawImage(dishLayer, 0, 0, w, h);
     drawScene(ctx, view, game, fx, t, P);
     ctx.restore(); // конец тряски
+
+    // Пульс красной кромки на прорыве к ядру (в экранных координатах).
+    if (shakeT > 0) {
+      const a = (shakeT / 0.3) * 0.22;
+      const g = ctx.createRadialGradient(
+        w / 2, h / 2, Math.min(w, h) * 0.3,
+        w / 2, h / 2, Math.max(w, h) * 0.72
+      );
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, "rgba(255,60,80," + a.toFixed(3) + ")");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     // UI-слой и оверлеи (зоны — из layout, не меняются).
     drawHud(ctx, view, game, layout, ui, P);

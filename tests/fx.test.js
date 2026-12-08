@@ -37,8 +37,9 @@ test("fx: applyEvents — hit/kill/coreHit/bossKill мапятся", () => {
   const float = fx.particles.find((p) => p.kind === "float");
   assert.ok(float, "нет всплывашки золота");
   assert.equal(float.text, "+5⚡");
+  assert.equal(fx.particles.filter((p) => p.kind === "ring").length, 1, "kill даёт кольцо");
   applyEvents(fx, [{ type: "coreHit", dmg: 3, x: 0.1, y: 0 }], { perks: [] });
-  assert.equal(fx.particles.filter((p) => p.kind === "ring").length, 1);
+  assert.equal(fx.particles.filter((p) => p.kind === "ring").length, 2, "coreHit — второе кольцо");
   applyEvents(fx, [{ type: "bossKill", x: 0, y: 0 }], { perks: [] });
   assert.ok(fx.particles.filter((p) => p.kind === "burst").length >= 10);
   const n = fx.particles.length;
