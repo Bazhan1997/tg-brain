@@ -21,8 +21,9 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent(new URL(req.url, "http://localhost").pathname);
-  const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
-  const file = path.resolve(root, rel);
+  const rel = urlPath === "/" ? "" : urlPath.replace(/^\/+/, "");
+  // каталог (или корень) → index.html — как на GitHub Pages
+  const file = path.resolve(root, rel === "" || rel.endsWith("/") ? path.join(rel, "index.html") : rel);
   // защита от path traversal: файл обязан быть внутри корня
   if (!file.startsWith(root)) {
     res.writeHead(403);
