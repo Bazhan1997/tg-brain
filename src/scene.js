@@ -1,64 +1,39 @@
-// Изометрический слой мира: чаша-арена, постамент мозга, мобы с глубиной
-// и тенями, дрон-орбита, частицы fx. Координаты — CSS-пиксели; проекция — iso.js.
+// Изометрический слой мира: чаша-арена, постамент с ВЕКТОРНЫМ мозгом, мобы
+// (векторные неоновые полигоны, Pass 1 «герой+стиль»), дрон-орбита, частицы fx.
+// Координаты — CSS-пиксели; проекция — iso.js; геометрия форм — shapes.js.
 
-import { THEME } from "./theme.js";
 import { project, depth, arenaEllipse } from "./iso.js";
 import { DRONE, dronePosition } from "./combat.js";
 import { CORE_RADIUS } from "./waves.js";
 import { CELLS_MAX } from "./game.js";
 import { statValue } from "./economy.js";
+import {
+  withAlpha,
+  samplePolyline,
+  roundedPolyVertices,
+  spikyVertices,
+  BRAIN_OUTLINE,
+  BRAIN_FOLDS,
+  MOB_SHAPES,
+} from "./shapes.js";
 
 const SQRT2 = Math.SQRT2;
-const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
 
-// Кэш эмодзи-спрайтов: глиф растеризуется один раз в offscreen-канвас
-// (в device-px) и дальше копируется drawImage — быстро и без капризов
-// растеризации в живом контексте. Ключ: эмодзи + физический размер.
-const spriteCache = new Map();
 // Время первого кадра каждого моба (spawn scale-in); чистится по Living id.
 const mobFirstSeen = new Map();
-function emojiSprite(emoji, phys) {
-  const key = emoji + "@" + phys;
-  let s = spriteCache.get(key);
-  if (s) return s;
-  const pad = Math.ceil(phys * 0.12);
-  const size = phys + pad * 2;
-  const c = document.createElement("canvas");
-  c.width = size;
-  c.height = size;
-  const x = c.getContext("2d");
-  x.font = phys + "px " + EMOJI_FONT;
-  x.textAlign = "center";
-  x.textBaseline = "middle";
-  x.fillText(emoji, size / 2, size / 2 + phys * 0.04);
-  s = { canvas: c };
-  spriteCache.set(key, s);
-  if (spriteCache.size > 48) spriteCache.delete(spriteCache.keys().next().value);
-  return s;
-}
 
-// Эмодзи в мировых CSS-координатах (x, y — центр глифа), px — кегль в CSS-px;
-// scaleMul — масштаб отрисовки кэшированного спрайта (дыхание и т.п.).
-function drawEmoji(ctx, emoji, x, y, px, scaleMul = 1) {
-  const dpr = ctx.getTransform().a || 1;
-  const s = emojiSprite(emoji, Math.max(8, Math.round(px * dpr)));
-  const w = (s.canvas.width / dpr) * scaleMul;
-  const h = (s.canvas.height / dpr) * scaleMul;
-  ctx.drawImage(s.canvas, x - w / 2, y - h / 2, w, h);
-}
-
-function mobFontSize(type, scale) {
-  const base = scale * 0.12;
-  if (type === "sloth") return base * 1.35;
-  if (type === "boss") return base * 1.7;
-  return base;
-}
+// Фазы импульсов мозга: интегрируются по dt (без скачков при смене скорости).
+const foldPhase = BRAIN_FOLDS.map((_, i) => (i * 0.37) % 1);
+// Скоростной множитель каждой складки — органическая разбросанность.
+const foldSpeed = BRAIN_FOLDS.map((_, i) => 0.7 + (((i * 53) % 17) / 17) * 0.6);
+let lastBrainNow = -1;
+// Реакция на урон ядра: падение клеток отслеживается сравнением в рендере
+// (контракт событий не расширяем): damageT — остаток вспышки урона, 0.6 с.
+let lastCells = null;
+let damageT = 0;
 
 function hueColor(P, hue) {
-  if (hue === "gold") return P.gold;
-  if (hue === "danger") return P.danger;
-  if (hue === "accent") return P.accent;
-  return P.glowA;
+  return P[hue] ?? P.glowA;
 }
 
 // Эллипс-«дно» мира радиуса r (в мировых единицах).
@@ -78,6 +53,33 @@ function glowOn(ctx, color, blur) {
 }
 function glowOff(ctx) {
   ctx.shadowBlur = 0;
+}
+
+// Скруглённый многоугольник: вход/выход дуги на рёбрах, квадратичные углы.
+function traceRounded(ctx, v, r) {
+  const n = v.length;
+  const ent = [];
+  const exi = [];
+  for (let i = 0; i < n; i++) {
+    const p = v[i];
+    const prev = v[(i + n - 1) % n];
+    const next = v[(i + 1) % n];
+    ent.push([p[0] + (prev[0] - p[0]) * r, p[1] + (prev[1] - p[1]) * r]);
+    exi.push([p[0] + (next[0] - p[0]) * r, p[1] + (next[1] - p[1]) * r]);
+  }
+  ctx.moveTo(ent[0][0], ent[0][1]);
+  for (let i = 0; i < n; i++) {
+    ctx.quadraticCurveTo(v[i][0], v[i][1], exi[i][0], exi[i][1]);
+    const nxt = ent[(i + 1) % n];
+    ctx.lineTo(nxt[0], nxt[1]);
+  }
+  ctx.closePath();
+}
+
+function tracePoly(ctx, v) {
+  ctx.moveTo(v[0][0], v[0][1]);
+  for (let i = 1; i < v.length; i++) ctx.lineTo(v[i][0], v[i][1]);
+  ctx.closePath();
 }
 
 export function drawDish(ctx, view, P) {
@@ -156,7 +158,92 @@ function drawFireRadius(ctx, view, game, tNow, P) {
   ctx.globalAlpha = 1;
 }
 
-function drawPedestal(ctx, view, game, tNow, P, excite = 0) {
+// Векторный мозг: анатомический силуэт (BRAIN_OUTLINE), складки-борозды
+// (BRAIN_FOLDS) с бегущими импульсами, реактивное гало (учащается от стрельбы
+// excite и от урона damage), «дыхание» масштабом.
+function drawBrain(ctx, cx, cy, size, tNow, P, excite, breathe, ringColor, damage, dt) {
+  const s = size * 0.8 * breathe;
+  ctx.save();
+  ctx.translate(cx, cy + s * 0.1);
+  // Реактивное гало вокруг мозга.
+  const haloR = s * (1.05 + 0.04 * Math.sin(tNow * (3 + excite * 4)));
+  ctx.beginPath();
+  ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+  ctx.strokeStyle = damage > 0.05 ? P.danger : ringColor;
+  ctx.globalAlpha = 0.08 + 0.10 * excite + 0.3 * damage;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.scale(s, s);
+  // Путь силуэта.
+  const path = new Path2D();
+  path.moveTo(BRAIN_OUTLINE.start[0], BRAIN_OUTLINE.start[1]);
+  for (const seg of BRAIN_OUTLINE.segments) {
+    path.bezierCurveTo(seg[0], seg[1], seg[2], seg[3], seg[4], seg[5]);
+  }
+  path.closePath();
+  // Тело: панель + внутреннее свечение сверху-слева.
+  ctx.fillStyle = P.panel;
+  ctx.fill(path);
+  const grad = ctx.createRadialGradient(-0.2, -0.45, 0.05, -0.2, -0.45, 1.1);
+  grad.addColorStop(0, withAlpha(P.glowB, 0.38 + 0.2 * excite));
+  grad.addColorStop(0.55, withAlpha(P.glowB, 0.1));
+  grad.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = grad;
+  ctx.fill(path);
+  // Контур.
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = P.glowB;
+  ctx.lineWidth = 0.06;
+  ctx.stroke(path);
+  if (damage > 0.05) {
+    ctx.strokeStyle = P.danger;
+    ctx.globalAlpha = damage * 0.8;
+    ctx.stroke(path);
+    ctx.globalAlpha = 1;
+  }
+  // Складки-борозды: тёмная канавка + светлый гребень (читаемость силуэта).
+  ctx.lineCap = "round";
+  for (const fold of BRAIN_FOLDS) {
+    ctx.beginPath();
+    ctx.moveTo(fold.points[0][0], fold.points[0][1]);
+    for (let i = 1; i < fold.points.length; i++) ctx.lineTo(fold.points[i][0], fold.points[i][1]);
+    ctx.strokeStyle = "rgba(0,0,0,0.45)";
+    ctx.lineWidth = 0.06;
+    ctx.stroke();
+    ctx.strokeStyle = withAlpha(P.glowB, 0.5);
+    ctx.lineWidth = 0.028;
+    ctx.stroke();
+  }
+  ctx.lineCap = "butt";
+  // Импульсы по складкам: скорость растёт от стрельбы и урона.
+  const speed = 0.22 + excite * 0.5 + damage * 0.8;
+  for (let i = 0; i < BRAIN_FOLDS.length; i++) {
+    foldPhase[i] = (foldPhase[i] + dt * speed * foldSpeed[i]) % 1;
+    const fold = BRAIN_FOLDS[i];
+    const p = samplePolyline(fold.points, foldPhase[i]);
+    // Хвост.
+    const tail = samplePolyline(fold.points, Math.max(0, foldPhase[i] - 0.05));
+    ctx.beginPath();
+    ctx.moveTo(tail[0], tail[1]);
+    ctx.lineTo(p[0], p[1]);
+    ctx.strokeStyle = withAlpha("#ffffff", 0.35);
+    ctx.lineWidth = 0.03;
+    ctx.stroke();
+    // Ядро импульса.
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], 0.1, 0, Math.PI * 2);
+    ctx.fillStyle = withAlpha(P.glowB, 0.4);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], 0.05, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawPedestal(ctx, view, game, tNow, P, excite = 0, damage = 0, dt = 0) {
   const { cx, cy, scale } = view;
   const pedH = scale * 0.06;
   const pedR = CORE_RADIUS * 1.5;
@@ -202,18 +289,18 @@ function drawPedestal(ctx, view, game, tNow, P, excite = 0) {
   ctx.stroke();
   glowOff(ctx);
   ctx.globalAlpha = 1;
-  // 🧠 на постаменте: тень-эллипс на вершине + гало через glow-бюджет;
-  // «дыхание» масштабом спрайта, усиленное стрельбой (excite).
+  // Векторный мозг на постаменте: тень-эллипс на вершине + гало через
+  // glow-бюджет; «дыхание» масштабом, усиленное стрельбой (excite).
   ellipsePath(ctx, view, cx, cy - pedH * 0.15, CORE_RADIUS * 0.55);
   ctx.fillStyle = "rgba(0,0,0,0.30)";
   ctx.fill();
   glowOn(ctx, ringColor, 14 + excite * 8);
   const breathe = 1 + (0.05 + excite * 0.04) * Math.sin(tNow * (2.4 + excite * 3));
-  drawEmoji(ctx, THEME.brain, cx, cy - pedH * 0.6, scale * 0.2, breathe);
+  drawBrain(ctx, cx, cy - pedH * 0.85, scale * 0.23, tNow, P, excite, breathe, ringColor, damage, dt);
   glowOff(ctx);
 }
 
-function drawDrone(ctx, view, game, P) {
+function drawDrone(ctx, view, game, P, tNow) {
   if (!game.perks.includes("drone")) return;
   ellipsePath(ctx, view, view.cx, view.cy, DRONE.orbit);
   ctx.strokeStyle = P.accent;
@@ -236,38 +323,163 @@ function drawDrone(ctx, view, game, P) {
     ctx.fill();
   }
   ctx.globalAlpha = 1;
+  // Векторный дрон: корпус-ромб + панели + мигающий маяк.
+  const s = view.scale * 0.03;
+  const bob = Math.sin(tNow * 2.2) * view.scale * 0.008;
+  ctx.save();
+  ctx.translate(p.sx, p.sy + bob);
   glowOn(ctx, P.accent, 8);
-  drawEmoji(ctx, "🛰️", p.sx, p.sy, view.scale * 0.09);
+  ctx.beginPath();
+  ctx.moveTo(0, -s);
+  ctx.lineTo(s * 0.7, 0);
+  ctx.lineTo(0, s);
+  ctx.lineTo(-s * 0.7, 0);
+  ctx.closePath();
+  ctx.fillStyle = P.panel;
+  ctx.fill();
+  ctx.strokeStyle = P.accent;
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.fillStyle = withAlpha(P.accent, 0.25);
+  ctx.strokeStyle = withAlpha(P.accent, 0.8);
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.rect(-s * 2.2, -s * 0.35, s * 1.2, s * 0.7);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.rect(s * 1.0, -s * 0.35, s * 1.2, s * 0.7);
+  ctx.fill();
+  ctx.stroke();
+  const blink = 0.5 + 0.5 * Math.sin(tNow * 6);
+  ctx.beginPath();
+  ctx.arc(0, -s * 0.1, s * 0.22, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.globalAlpha = 0.4 + 0.6 * blink;
+  ctx.fill();
+  ctx.globalAlpha = 1;
   glowOff(ctx);
+  ctx.restore();
 }
 
 function drawMob(ctx, view, m, tNow, P, appear = 1) {
   // Spawn scale-in: моб «вырастает» из портала за 0.25с.
-  const size = mobFontSize(m.type, view.scale) * (0.4 + 0.6 * appear);
-  const bob = Math.sin(tNow * 3 + m.id) * view.scale * 0.02;
+  const shape = MOB_SHAPES[m.type] || MOB_SHAPES.doom;
+  const R = shape.r * view.scale * (0.4 + 0.6 * appear);
+  const rx = R;
+  const ry = R * (shape.ry ?? 1);
+  const hue = hueColor(P, shape.hue);
+  const bob = Math.sin(tNow * (shape.bobHz || 3) + m.id) * view.scale * 0.02;
   const ground = project(view, m.x, m.y, 0);
+  const core = project(view, 0, 0, 0);
   // Аура босса: золотое свечение на полу под мобом.
   if (m.type === "boss") {
-    const auraR = size * (0.75 + 0.05 * Math.sin(tNow * 4));
+    const auraR = R * (1.35 + 0.06 * Math.sin(tNow * 4));
     ctx.beginPath();
     ctx.ellipse(ground.sx, ground.sy, auraR, auraR * 0.45, 0, 0, Math.PI * 2);
     ctx.fillStyle = P.gold;
-    ctx.globalAlpha = 0.10;
+    ctx.globalAlpha = 0.1;
     ctx.fill();
     ctx.globalAlpha = 1;
   }
   // Тень на полу арены.
   ctx.beginPath();
-  ctx.ellipse(ground.sx, ground.sy, size * 0.42, size * 0.42 * 0.45, 0, 0, Math.PI * 2);
+  ctx.ellipse(ground.sx, ground.sy, R * 0.85, R * 0.85 * 0.45, 0, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(0,0,0,0.35)";
   ctx.fill();
-  // Эмодзи с подъёмом по bob.
-  drawEmoji(ctx, THEME.mobs[m.type].emoji, ground.sx, ground.sy - size * 0.5 - bob, size);
+  // Ориентация: doom — вершиной к ядру; boss — медленное вращение.
+  let rot = 0;
+  if (shape.aim) {
+    rot = Math.atan2(core.sy - ground.sy, core.sx - ground.sx);
+  } else if (shape.spin) {
+    rot = tNow * shape.spin;
+  } else if (m.type === "noise") {
+    rot = Math.PI / 4; // экран-«телевизор»: сторона к зрителю
+  }
+  // «Обмякший» sloth: тяжёлый медленный воббл-сквош.
+  let sx = 1;
+  let sy = 1;
+  if (shape.sag) {
+    const w = Math.sin(tNow * 1.3 + m.id * 2.1);
+    sx = 1 + 0.05 * w;
+    sy = 1 - 0.06 * w;
+  }
+  const gy = ground.sy - R * 0.95 - bob;
+  ctx.save();
+  ctx.translate(ground.sx, gy);
+  ctx.scale(sx, sy);
+  ctx.beginPath();
+  if (shape.kind === "star") {
+    tracePoly(ctx, spikyVertices(0, 0, R, R * shape.inner, shape.spikes, rot - Math.PI / 2));
+  } else {
+    traceRounded(ctx, roundedPolyVertices(0, 0, rx, ry, shape.sides, rot), shape.roundness);
+  }
+  // Тело: панель + tint цвета типа.
+  ctx.fillStyle = P.panel;
+  ctx.fill();
+  ctx.fillStyle = withAlpha(hue, 0.16);
+  ctx.fill();
+  // Неоновый контур.
+  glowOn(ctx, hue, 9);
+  ctx.strokeStyle = hue;
+  ctx.lineWidth = 1.6;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  glowOff(ctx);
+  // Ядро-точка в центре.
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.max(1.2, R * 0.12), 0, Math.PI * 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.globalAlpha = 0.75;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  // Акценты типа.
+  if (shape.sag) {
+    // «Панцирь» танка: внутренняя линия скрошленного полигона.
+    ctx.beginPath();
+    traceRounded(ctx, roundedPolyVertices(0, 0, rx * 0.62, ry * 0.62, shape.sides, rot), shape.roundness);
+    ctx.strokeStyle = withAlpha(hue, 0.4);
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  if (shape.tail) {
+    // Мысли: пузырочки позади (от ядра).
+    const away = Math.atan2(ground.sy - core.sy, ground.sx - core.sx);
+    ctx.strokeStyle = withAlpha(hue, 0.6);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(Math.cos(away) * R * 1.2, Math.sin(away) * R * 1.2, R * 0.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(Math.cos(away) * R * 1.7 + R * 0.1, Math.sin(away) * R * 1.7, R * 0.12, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (shape.scan) {
+    // Шум: «строчки» экрана с фликером.
+    const flick = 0.25 + 0.2 * Math.sin(tNow * 13 + m.id * 3.7);
+    ctx.strokeStyle = withAlpha(hue, flick + 0.25);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-rx * 0.6, -ry * 0.32);
+    ctx.lineTo(rx * 0.6, -ry * 0.32);
+    ctx.moveTo(-rx * 0.6, ry * 0.32);
+    ctx.lineTo(rx * 0.6, ry * 0.32);
+    ctx.stroke();
+  }
+  if (m.type === "boss") {
+    // Босс: внутреннее кольцо.
+    ctx.beginPath();
+    ctx.arc(0, 0, R * 0.42, 0, Math.PI * 2);
+    ctx.strokeStyle = withAlpha(hue, 0.5);
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+  ctx.restore();
   // HP-бар: скруглённый трек + цветное заполнение.
-  const bw = size * 1.2;
+  const bw = Math.max(22, R * 1.7);
   const bh = 4;
   const bx = ground.sx - bw / 2;
-  const by = ground.sy - size * 1.15 - bob;
+  const by = gy - Math.max(rx, ry) - 9;
   const frac = Math.max(0, Math.min(1, m.hp / m.maxHp));
   ctx.beginPath();
   ctx.roundRect(bx - 1, by - 1, bw + 2, bh + 2, 3);
@@ -358,13 +570,21 @@ function drawParticles(ctx, view, fx, P) {
 
 export function drawScene(ctx, view, game, fx, tNow, P) {
   glowBudget = GLOW_CAP;
+  // dt и реакция на урон ядра (падение клеток — без новых событий).
+  const dt = lastBrainNow < 0 ? 0 : Math.min(0.1, Math.max(0, tNow - lastBrainNow));
+  lastBrainNow = tNow;
+  if (lastCells === null || game.cells > lastCells) lastCells = game.cells;
+  if (game.cells < lastCells) damageT = 0.6;
+  lastCells = game.cells;
+  damageT = Math.max(0, damageT - dt);
+  const damage = damageT / 0.6;
   // «Возбуждение» мозга: активные лучи усиливают дыхание и гало.
   let beams = 0;
   for (const p of fx.particles) if (p.kind === "beam") beams++;
   const excite = Math.min(1, beams / 3);
   drawFireRadius(ctx, view, game, tNow, P);
-  drawPedestal(ctx, view, game, tNow, P, excite);
-  drawDrone(ctx, view, game, P);
+  drawPedestal(ctx, view, game, tNow, P, excite, damage, dt);
+  drawDrone(ctx, view, game, P, tNow);
   // Мобы: сортировка по глубине — задние рисуются первыми.
   // Spawn scale-in: время первого кадра каждого id (модульный реестр).
   const nowSeen = new Set();
