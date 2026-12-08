@@ -1,0 +1,232 @@
+// Изометрический слой мира: чаша-арена, постамент мозга, мобы с глубиной
+// и тенями, дрон-орбита, частицы fx. Координаты — CSS-пиксели; проекция — iso.js.
+
+import { THEME } from "./theme.js";
+import { project, depth, arenaEllipse } from "./iso.js";
+import { DRONE, dronePosition } from "./combat.js";
+import { CORE_RADIUS } from "./waves.js";
+import { statValue } from "./economy.js";
+
+const SQRT2 = Math.SQRT2;
+const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+
+// Кэш эмодзи-спрайтов: глиф растеризуется один раз в offscreen-канвас
+// (в device-px) и дальше копируется drawImage — быстро и без капризов
+// растеризации в живом контексте. Ключ: эмодзи + физический размер.
+const spriteCache = new Map();
+function emojiSprite(emoji, phys) {
+  const key = emoji + "@" + phys;
+  let s = spriteCache.get(key);
+  if (s) return s;
+  const pad = Math.ceil(phys * 0.12);
+  const size = phys + pad * 2;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const x = c.getContext("2d");
+  x.font = phys + "px " + EMOJI_FONT;
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  x.fillText(emoji, size / 2, size / 2 + phys * 0.04);
+  s = { canvas: c };
+  spriteCache.set(key, s);
+  if (spriteCache.size > 48) spriteCache.delete(spriteCache.keys().next().value);
+  return s;
+}
+
+// Эмодзи в мировых CSS-координатах (x, y — центр глифа), px — кегль в CSS-px.
+function drawEmoji(ctx, emoji, x, y, px) {
+  const dpr = ctx.getTransform().a || 1;
+  const s = emojiSprite(emoji, Math.max(8, Math.round(px * dpr)));
+  const w = s.canvas.width / dpr;
+  const h = s.canvas.height / dpr;
+  ctx.drawImage(s.canvas, x - w / 2, y - h / 2, w, h);
+}
+
+function mobFontSize(type, scale) {
+  const base = scale * 0.12;
+  if (type === "sloth") return base * 1.35;
+  if (type === "boss") return base * 1.7;
+  return base;
+}
+
+function hueColor(P, hue) {
+  if (hue === "gold") return P.gold;
+  if (hue === "danger") return P.danger;
+  if (hue === "accent") return P.accent;
+  return P.glowA;
+}
+
+// Эллипс-«дно» мира радиуса r (в мировых единицах).
+function ellipsePath(ctx, view, cx, cy, r) {
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, r * SQRT2 * view.isoX, r * SQRT2 * view.isoY, 0, 0, Math.PI * 2);
+}
+
+function drawDish(ctx, view, P) {
+  const { cx, cy, scale } = view;
+  const rim = scale * 0.10; // высота выдающегося борта
+  const e = arenaEllipse(view);
+  // Борт: боковая полоса между нижним и верхним эллипсом.
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + rim, e.rx, e.ry, 0, 0, Math.PI); // нижняя половина низа
+  ctx.ellipse(cx, cy, e.rx, e.ry, 0, Math.PI, 0, true); // верхняя половина верха обратно
+  ctx.closePath();
+  ctx.fillStyle = P.panel;
+  ctx.fill();
+  // Пол арены.
+  ellipsePath(ctx, view, cx, cy, 1);
+  const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, e.rx);
+  g.addColorStop(0, "rgba(255,255,255,0.06)");
+  g.addColorStop(1, "rgba(255,255,255,0.01)");
+  ctx.fillStyle = g;
+  ctx.fill();
+  // Неоновая кромка.
+  ctx.strokeStyle = P.glowA;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function drawFireRadius(ctx, view, game, P) {
+  const fireR = statValue("radius", game.stats.radius);
+  ellipsePath(ctx, view, view.cx, view.cy, fireR);
+  ctx.strokeStyle = P.accent;
+  ctx.globalAlpha = 0.25;
+  ctx.setLineDash([4, 6]);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+}
+
+function drawPedestal(ctx, view, game, tNow, P) {
+  const { cx, cy, scale } = view;
+  const pedH = scale * 0.06;
+  const pedR = CORE_RADIUS * 1.5;
+  // Пульсирующее кольцо свечения.
+  const pulse = 0.5 + 0.5 * Math.sin(tNow * 2.4);
+  ellipsePath(ctx, view, cx, cy, pedR * (1.25 + 0.15 * pulse));
+  ctx.strokeStyle = P.glowA;
+  ctx.globalAlpha = 0.10 + 0.10 * pulse;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  // Цилиндр-постамент.
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + pedH, pedR * SQRT2 * view.isoX, pedR * SQRT2 * view.isoY, 0, 0, Math.PI);
+  ctx.ellipse(cx, cy, pedR * SQRT2 * view.isoX, pedR * SQRT2 * view.isoY, 0, Math.PI, 0, true);
+  ctx.closePath();
+  ctx.fillStyle = P.panel;
+  ctx.fill();
+  ellipsePath(ctx, view, cx, cy, pedR);
+  ctx.fillStyle = "rgba(255,255,255,0.08)";
+  ctx.fill();
+  ctx.strokeStyle = P.glowA;
+  ctx.globalAlpha = 0.5;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  // 🧠 на постаменте.
+  drawEmoji(ctx, THEME.brain, cx, cy - pedH * 0.6, scale * 0.2);
+}
+
+function drawDrone(ctx, view, game, P) {
+  if (!game.perks.includes("drone")) return;
+  ellipsePath(ctx, view, view.cx, view.cy, DRONE.orbit);
+  ctx.strokeStyle = P.accent;
+  ctx.globalAlpha = 0.15;
+  ctx.setLineDash([2, 6]);
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+  const pos = dronePosition(game.time, DRONE.orbit, DRONE.angularSpeed);
+  const p = project(view, pos.x, pos.y, 0);
+  drawEmoji(ctx, "🛰️", p.sx, p.sy, view.scale * 0.09);
+}
+
+function drawMob(ctx, view, m, tNow, P) {
+  const size = mobFontSize(m.type, view.scale);
+  const bob = Math.sin(tNow * 3 + m.id) * view.scale * 0.02;
+  const ground = project(view, m.x, m.y, 0);
+  // Тень на полу арены.
+  ctx.beginPath();
+  ctx.ellipse(ground.sx, ground.sy, size * 0.42, size * 0.42 * 0.45, 0, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  ctx.fill();
+  // Эмодзи с подъёмом по bob.
+  drawEmoji(ctx, THEME.mobs[m.type].emoji, ground.sx, ground.sy - size * 0.5 - bob, size);
+  // HP-бар.
+  const bw = size * 1.2;
+  const bh = 3;
+  const bx = ground.sx - bw / 2;
+  const by = ground.sy - size * 1.15 - bob;
+  const frac = Math.max(0, Math.min(1, m.hp / m.maxHp));
+  ctx.fillStyle = "rgba(255,255,255,0.18)";
+  ctx.fillRect(bx, by, bw, bh);
+  ctx.fillStyle = frac > 0.5 ? P.success : frac > 0.25 ? P.gold : P.danger;
+  ctx.fillRect(bx, by, bw * frac, bh);
+}
+
+function drawParticles(ctx, view, fx, P) {
+  for (const p of fx.particles) {
+    const alpha = Math.max(0, p.life / p.max);
+    if (p.kind === "beam") {
+      const a = project(view, 0, 0, view.scale * 0.06);
+      const b = project(view, p.x2 ?? 0, p.y2 ?? 0, 0);
+      const mx = (a.sx + b.sx) / 2;
+      const my = (a.sy + b.sy) / 2 - view.scale * 0.12;
+      ctx.strokeStyle = hueColor(P, p.hue);
+      ctx.globalAlpha = alpha * 0.35;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(a.sx, a.sy);
+      ctx.quadraticCurveTo(mx, my, b.sx, b.sy);
+      ctx.stroke();
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    } else if (p.kind === "ring") {
+      const s = project(view, p.x, p.y, 0);
+      ctx.beginPath();
+      ctx.ellipse(s.sx, s.sy, p.r * SQRT2 * view.isoX, p.r * SQRT2 * view.isoY, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = hueColor(P, p.hue);
+      ctx.globalAlpha = alpha * 0.8;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    } else if (p.kind === "float") {
+      const s = project(view, p.x, p.y, p.z * view.scale * 0.5);
+      ctx.font = "600 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = P.gold;
+      ctx.globalAlpha = alpha;
+      ctx.fillText(p.text, s.sx, s.sy);
+      ctx.globalAlpha = 1;
+    } else {
+      // spark / burst: точки.
+      const s = project(view, p.x, p.y, p.z * view.scale * 0.5);
+      ctx.fillStyle = p.kind === "burst" ? P.glowB : hueColor(P, p.hue || "accent");
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.arc(s.sx, s.sy, p.kind === "burst" ? 2.5 : 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+export function drawScene(ctx, view, game, fx, tNow, P) {
+  drawDish(ctx, view, P);
+  drawFireRadius(ctx, view, game, P);
+  drawPedestal(ctx, view, game, tNow, P);
+  drawDrone(ctx, view, game, P);
+  // Мобы: сортировка по глубине — задние рисуются первыми.
+  const sorted = [...game.mobs].sort((a, b) => depth(a.x, a.y) - depth(b.x, b.y));
+  for (const m of sorted) drawMob(ctx, view, m, tNow, P);
+  drawParticles(ctx, view, fx, P);
+}

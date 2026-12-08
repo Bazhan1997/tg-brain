@@ -2,10 +2,11 @@
 // игровой стейт — данные из game.js. Палитра: Telegram themeParams или fallback.
 
 import { THEME } from "./theme.js";
-import { DRONE, GOLD_FACTOR, dronePosition } from "./combat.js";
-import { MOB_BASE, CORE_RADIUS } from "./waves.js";
 import { statValue, upgradePrice } from "./economy.js";
 import { CELLS_MAX } from "./game.js";
+import { viewFor } from "./iso.js";
+import { createFx, applyEvents } from "./fx.js";
+import { drawScene } from "./scene.js";
 
 const DEFAULT_PALETTE = {
   bg: "#17212b",
@@ -13,6 +14,8 @@ const DEFAULT_PALETTE = {
   text: "#e9edf0",
   hint: "#8a99a8",
   accent: "#64b5f6",
+  glowA: "#4dd7e6",
+  glowB: "#e668c7",
   danger: "#ff5252",
   success: "#4caf50",
   gold: "#ffd54f",
@@ -27,6 +30,8 @@ export function paletteFromThemeParams(tp) {
     text: p.text_color ?? DEFAULT_PALETTE.text,
     hint: p.hint_color ?? DEFAULT_PALETTE.hint,
     accent: p.link_color ?? DEFAULT_PALETTE.accent,
+    glowA: p.link_color ?? DEFAULT_PALETTE.glowA,
+    glowB: DEFAULT_PALETTE.glowB,
     danger: DEFAULT_PALETTE.danger,
     success: DEFAULT_PALETTE.success,
     gold: DEFAULT_PALETTE.gold,
@@ -63,54 +68,21 @@ function wrapText(ctx, text, maxWidth) {
   return lines;
 }
 
-function mobFontSize(type, scale) {
-  const base = scale * 0.12;
-  if (type === "sloth") return base * 1.35;
-  if (type === "boss") return base * 1.7;
-  return base;
-}
-
 export function createRenderer(canvas, themeParams) {
   const ctx = canvas.getContext("2d");
   const P = paletteFromThemeParams(themeParams);
 
-  // Внутренние визуальные эффекты (затухают по времени кадра).
-  let beams = []; // {x, y, life, max, crit} — луч от центра к цели
-  let floats = []; // {x, y, text, life, max} — всплывающий текст
+  // Частицы мира (beam/spark/burst/ring/float) — система из fx.js;
+  // события тика маппятся в частицы через applyEvents. Тряска — за оркестратором.
+  const fxSys = createFx();
   let shakeT = 0; // остаток времени тряски
   let lastDraw = performance.now();
 
-  function consumeFx(fx) {
-    for (const ev of fx || []) {
-      if (ev.type === "hit") {
-        beams.push({ x: ev.x, y: ev.y, life: 0.14, max: 0.14, crit: !!ev.crit });
-      } else if (ev.type === "coreHit") {
-        shakeT = 0.3;
-      } else if (ev.type === "kill") {
-        const base = MOB_BASE[ev.mobType]?.gold ?? 0;
-        const amount = Math.round(base * (gameHasGold ? GOLD_FACTOR : 1));
-        floats.push({ x: ev.x, y: ev.y, text: "+" + amount + "⚡", life: 0.8, max: 0.8 });
-      }
-    }
-  }
-
-  let gameHasGold = false;
   // Размер вьюпорта в CSS-пикселях (обновляется в draw; canvas.width — device px).
   let viewW = 0;
   let viewH = 0;
 
-  function fadeEffects(dt) {
-    for (const b of beams) b.life -= dt;
-    beams = beams.filter((b) => b.life > 0);
-    for (const f of floats) {
-      f.life -= dt;
-      f.y -= 0.04 * dt * 10; // подъём в мировых единицах
-    }
-    floats = floats.filter((f) => f.life > 0);
-    shakeT = Math.max(0, shakeT - dt);
-  }
-
-  function draw(game, layout, fx, ui = {}) {
+  function draw(game, layout, events = [], ui = {}) {
     const now = performance.now();
     const dt = Math.min((now - lastDraw) / 1000, 0.1);
     lastDraw = now;
@@ -126,113 +98,22 @@ export function createRenderer(canvas, themeParams) {
     ctx.fillStyle = P.bg;
     ctx.fillRect(0, 0, w, h);
 
-    gameHasGold = game.perks.includes("gold");
-    consumeFx(fx);
-    fadeEffects(dt);
+    // События тика → частицы; тряска — на прорыв к ядру.
+    for (const ev of events) {
+      if (ev.type === "coreHit") shakeT = 0.3;
+    }
+    applyEvents(fxSys, events, game);
+    fxSys.update(dt);
+    shakeT = Math.max(0, shakeT - dt);
 
-    const cx = w / 2;
-    const cy = h / 2;
-    const scale = Math.min(w, h) / 2.4; // пикселей на единицу арены
-    const sx = (x) => cx + x * scale;
-    const sy = (y) => cy + y * scale;
-
-    // Тряска — только на слой арены.
+    // Изометрический слой мира.
+    const view = viewFor(w, h);
     ctx.save();
     if (shakeT > 0) {
       const power = 6 * (shakeT / 0.3);
       ctx.translate((Math.random() - 0.5) * 2 * power, (Math.random() - 0.5) * 2 * power);
     }
-
-    // Круг арены.
-    ctx.beginPath();
-    ctx.arc(cx, cy, scale, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(255,255,255,0.03)";
-    ctx.fill();
-    ctx.strokeStyle = P.hint;
-    ctx.globalAlpha = 0.35;
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    ctx.globalAlpha = 1;
-
-    // Радиус автоогня (пунктир).
-    const fireR = statValue("radius", game.stats.radius);
-    ctx.beginPath();
-    ctx.arc(cx, cy, fireR * scale, 0, Math.PI * 2);
-    ctx.strokeStyle = P.accent;
-    ctx.globalAlpha = 0.25;
-    ctx.setLineDash([4, 6]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
-
-    // Ядро: 🧠 в центре.
-    ctx.beginPath();
-    ctx.arc(cx, cy, CORE_RADIUS * scale * 1.8, 0, Math.PI * 2);
-    ctx.fillStyle = P.accent;
-    ctx.globalAlpha = 0.1;
-    ctx.fill();
-    ctx.globalAlpha = 1;
-    ctx.font = Math.round(scale * 0.2) + "px " + EMOJI_FONT;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(THEME.brain, cx, cy);
-
-    // Орбитальная мысль.
-    if (game.perks.includes("drone")) {
-      ctx.beginPath();
-      ctx.arc(cx, cy, DRONE.orbit * scale, 0, Math.PI * 2);
-      ctx.strokeStyle = P.accent;
-      ctx.globalAlpha = 0.15;
-      ctx.setLineDash([2, 6]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
-      const pos = dronePosition(game.time, DRONE.orbit, DRONE.angularSpeed);
-      ctx.font = Math.round(scale * 0.09) + "px " + EMOJI_FONT;
-      ctx.fillText("🛰️", sx(pos.x), sy(pos.y));
-    }
-
-    // Мобы: эмодзи + HP-бар.
-    ctx.textAlign = "center";
-    for (const m of game.mobs) {
-      const size = mobFontSize(m.type, scale);
-      const px = sx(m.x);
-      const py = sy(m.y);
-      ctx.font = Math.round(size) + "px " + EMOJI_FONT;
-      ctx.fillText(THEME.mobs[m.type].emoji, px, py);
-      // HP-бар.
-      const bw = size * 1.2;
-      const bh = 3;
-      const bx = px - bw / 2;
-      const by = py - size * 0.75;
-      const frac = Math.max(0, Math.min(1, m.hp / m.maxHp));
-      ctx.fillStyle = "rgba(255,255,255,0.18)";
-      ctx.fillRect(bx, by, bw, bh);
-      ctx.fillStyle = frac > 0.5 ? P.success : frac > 0.25 ? P.gold : P.danger;
-      ctx.fillRect(bx, by, bw * frac, bh);
-    }
-
-    // Лучи выстрелов: от центра к цели, затухание.
-    for (const b of beams) {
-      const alpha = (b.life / b.max) * (b.crit ? 1 : 0.8);
-      ctx.strokeStyle = b.crit ? P.gold : P.accent;
-      ctx.globalAlpha = alpha;
-      ctx.lineWidth = b.crit ? 3 : 1.5;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(sx(b.x), sy(b.y));
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-
-    // Всплывающий текст золота.
-    ctx.font = "600 12px system-ui, sans-serif";
-    for (const f of floats) {
-      ctx.globalAlpha = Math.max(0, f.life / f.max);
-      ctx.fillStyle = P.gold;
-      ctx.fillText(f.text, sx(f.x), sy(f.y));
-    }
-    ctx.globalAlpha = 1;
+    drawScene(ctx, view, game, fxSys, now / 1000, P);
     ctx.restore(); // конец тряски
 
     drawTopHud(game, w);
