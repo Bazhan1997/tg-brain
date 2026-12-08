@@ -82,6 +82,14 @@ export function drawDish(ctx, view, P) {
   const { cx, cy, scale } = view;
   const rim = scale * 0.10; // высота выдающегося борта
   const e = arenaEllipse(view);
+  // Тень-основание под чашей: арена «висит» в пространстве.
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + rim + scale * 0.16, e.rx * 1.02, e.ry * 0.9, 0, 0, Math.PI * 2);
+  const sh = ctx.createRadialGradient(cx, cy + rim + scale * 0.16, 0, cx, cy + rim + scale * 0.16, e.rx);
+  sh.addColorStop(0, "rgba(0,0,0,0.35)");
+  sh.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = sh;
+  ctx.fill();
   // Борт: боковая полоса между нижним и верхним эллипсом.
   ctx.beginPath();
   ctx.ellipse(cx, cy + rim, e.rx, e.ry, 0, 0, Math.PI); // нижняя половина низа

@@ -103,6 +103,20 @@ export function createRenderer(canvas, themeParams) {
   const ctx = canvas.getContext("2d");
   const P = paletteFor(themeParams);
 
+  // Фоновые искры: детерминированные зерна, медленно всплывающие вверх.
+  const sparkRnd = mulberry(99);
+  const sparks = [];
+  for (let i = 0; i < 14; i++) {
+    sparks.push({
+      x0: sparkRnd(),
+      y0: sparkRnd(),
+      speed: 0.008 + sparkRnd() * 0.02,
+      size: 1 + sparkRnd() * 1.6,
+      tw: 0.5 + sparkRnd() * 1.5,
+      hue: sparkRnd() < 0.7 ? 0 : 1,
+    });
+  }
+
   // Тряска экрана — вызывается из main на coreHit.
   let shakeT = 0;
   let lastDraw = performance.now();
@@ -150,6 +164,19 @@ export function createRenderer(canvas, themeParams) {
     const dx = Math.sin(t * 0.05) * 8;
     const dy = Math.cos(t * 0.037) * 6;
     ctx.drawImage(bgLayer, -16 + dx, -16 + dy, w + 32, h + 32);
+
+    // Живые искры-синапсы: всплывают и мерцают (без аллокаций в кадре).
+    for (let i = 0; i < sparks.length; i++) {
+      const s = sparks[i];
+      const yy = (((s.y0 - t * s.speed) % 1) + 1) % 1;
+      const px = s.x0 * w + Math.sin(t * 0.3 + i) * 6;
+      ctx.beginPath();
+      ctx.arc(px, yy * h, s.size, 0, Math.PI * 2);
+      ctx.fillStyle = s.hue === 0 ? P.glowA : P.glowB;
+      ctx.globalAlpha = 0.05 + 0.07 * (0.5 + 0.5 * Math.sin(t * s.tw + i));
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
 
     shakeT = Math.max(0, shakeT - dt);
 
