@@ -87,6 +87,9 @@ let last = performance.now();
 let lastWave = game.wave;
 let bannerAge = -10; // возраст баннера «Волна N», сек
 let lastPhaseMain = game.phase;
+// Хит-стоп (джус): момент окончания заморозки тика, мс performance.now().
+// Рендер продолжается, rng не потребляется (tick не вызывается).
+let hitstopUntil = 0;
 function frame(now) {
   const rawDt = Math.min((now - last) / 1000, 0.1);
   last = now;
@@ -101,11 +104,31 @@ function frame(now) {
       bannerAge = 0;
     }
     bannerAge += rawDt;
-    const events = tick(game, rawDt * speed);
+    const frozen = now < hitstopUntil; // хит-стоп: тик заморожен, рендер жив
+    const events = frozen ? [] : tick(game, rawDt * speed);
     handleEvents(events);
     for (const ev of events) {
       if (ev.type === "coreHit") renderer.shake();
       if (ev.type === "bossKill") renderer.flash("gold");
+      if (ev.type === "hit") {
+        // Хит-стоп градуированный: 35мс моб / 60мс босс. В событии нет типа
+        // (контракт не расширяем) — ближайший моб находится по координатам.
+        let nearest = null;
+        let bestD = 0.0225; // 0.15²
+        for (const m of game.mobs) {
+          const dx = m.x - ev.x;
+          const dy = m.y - ev.y;
+          const d = dx * dx + dy * dy;
+          if (d <= bestD) {
+            bestD = d;
+            nearest = m;
+          }
+        }
+        hitstopUntil = Math.max(
+          hitstopUntil,
+          now + (nearest && nearest.type === "boss" ? 60 : 35)
+        );
+      }
     }
     applyEvents(fx, events, game);
     // Порталы спавна: каждый новый id моба — кольцо-портал на обоге;
@@ -210,6 +233,7 @@ function handleZone(zone) {
       bannerAge = 0; // баннер «Волна 1» сразу на рестарте
       recordBeat = false;
       paused = false;
+      hitstopUntil = 0;
     } else if (zone === "share") {
       share();
     }

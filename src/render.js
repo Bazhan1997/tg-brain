@@ -2,8 +2,9 @@
 // сцена (scene.js) → UI (hud.js). Только браузерные API; игровой стейт — данные
 // из game.js. Палитра: paletteFor из theme.js (themeParams + fallback).
 
-import { viewFor } from "./iso.js";
+import { viewFor, project } from "./iso.js";
 import { paletteFor } from "./theme.js";
+import { createGate, perfStep } from "./perf.js";
 import { CELLS_MAX } from "./game.js";
 import { drawScene, drawDish } from "./scene.js";
 import { drawHud, drawDraft, drawGameOver, drawPause } from "./hud.js";
@@ -130,6 +131,31 @@ export function createRenderer(canvas, themeParams) {
   let lastDraw = performance.now();
   const startAt = performance.now(); // интро-полёт арены при загрузке
 
+  // Перф-гейт качества (perf.js): тир 2 = спрайты+bloom, 1 = спрайты, 0 = нет.
+  const gate = createGate();
+  // Аддитивные спрайты свечения: кэш по цвету (радиальный градиент 48px).
+  const spriteCache = new Map();
+  function spriteFor(color) {
+    let c = spriteCache.get(color);
+    if (!c) {
+      c = document.createElement("canvas");
+      c.width = 48;
+      c.height = 48;
+      const sx = c.getContext("2d");
+      const g = sx.createRadialGradient(24, 24, 0, 24, 24, 24);
+      g.addColorStop(0, hexA(color, 0.55));
+      g.addColorStop(0.4, hexA(color, 0.18));
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      sx.fillStyle = g;
+      sx.fillRect(0, 0, 48, 48);
+      spriteCache.set(color, c);
+    }
+    return c;
+  }
+  // Даунсэмпл-bloom: канвас 1/4 разрешения, аддитивный апскейл = дешёвый блюр.
+  let bloomCanvas = null;
+  let bloomKey = "";
+
   // Статичные слои: фон — только на resize; чаша — на resize И смену биома
   // (кроссфейд квантуется в 20 шагов, после фейда слой снова «замораживается»).
   let bgLayer = null;
@@ -244,6 +270,58 @@ export function createRenderer(canvas, themeParams) {
     drawScene(ctx, view, game, fx, t, P, colors);
     ctx.globalAlpha = 1;
     ctx.restore(); // конец тряски
+
+    // Джус-тиры: аддитивные спрайты на концах лучей (тир>=1), даунсэмпл-bloom
+    // всей сцены (тир 2). Блюр — до UI, чтобы текст не светился.
+    const tier = perfStep(gate, dt > 0 ? 1 / dt : 60, dt);
+    if (tier >= 1) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      for (const p of fx.particles) {
+        if (p.kind !== "beam") continue;
+        const s = project(view, p.x2, p.y2, 0);
+        const k = p.life / p.max;
+        const sz = view.scale * 0.22 * (0.6 + 0.4 * k);
+        ctx.globalAlpha = 0.5 * k;
+        ctx.drawImage(
+          spriteFor(P[p.hue] ?? P.glowA),
+          s.sx - sz / 2,
+          s.sy - sz / 2,
+          sz,
+          sz
+        );
+      }
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+    if (tier >= 2) {
+      const bw = Math.max(1, Math.round(canvas.width / 4));
+      const bh = Math.max(1, Math.round(canvas.height / 4));
+      const bkey = bw + "x" + bh;
+      if (!bloomCanvas || bloomKey !== bkey) {
+        bloomCanvas = document.createElement("canvas");
+        bloomCanvas.width = bw;
+        bloomCanvas.height = bh;
+        bloomKey = bkey;
+      }
+      bloomCanvas.getContext("2d").drawImage(
+        canvas,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+        0,
+        0,
+        bw,
+        bh
+      );
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = 0.3;
+      ctx.drawImage(bloomCanvas, 0, 0, w, h);
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
 
     // Пульс красной кромки на прорыве к ядру (в экранных координатах).
     if (shakeT > 0) {

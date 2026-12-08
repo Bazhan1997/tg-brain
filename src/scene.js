@@ -22,6 +22,12 @@ const SQRT2 = Math.SQRT2;
 
 // Время первого кадра каждого моба (spawn scale-in); чистится по Living id.
 const mobFirstSeen = new Map();
+// Сквош при попадании: hp каждого моба трекается по id в рендере (контракт
+// событий не расширяем); падение hp → 150мс сквоша 15%.
+const SQUASH = 0.15;
+const SQUASH_T = 0.15;
+const mobHp = new Map();
+const mobHitAt = new Map();
 
 // Фазы импульсов мозга: интегрируются по dt (без скачков при смене скорости).
 const foldPhase = BRAIN_FOLDS.map((_, i) => (i * 0.37) % 1);
@@ -436,6 +442,16 @@ function drawMob(ctx, view, m, tNow, P, appear = 1) {
     sx = 1 + 0.05 * w;
     sy = 1 - 0.06 * w;
   }
+  // Джус-сквош: сплющивание 15% за 150мс после падения hp (реестр по id).
+  const hitAt = mobHitAt.get(m.id);
+  if (hitAt !== undefined) {
+    const age = tNow - hitAt;
+    if (age >= 0 && age < SQUASH_T) {
+      const k = 1 - age / SQUASH_T;
+      sx *= 1 + SQUASH * k;
+      sy *= 1 - SQUASH * k;
+    }
+  }
   const gy = ground.sy - R * 0.95 - bob;
   ctx.save();
   ctx.translate(ground.sx, gy);
@@ -625,12 +641,20 @@ export function drawScene(ctx, view, game, fx, tNow, P, colors) {
   for (const m of sorted) {
     nowSeen.add(m.id);
     if (!mobFirstSeen.has(m.id)) mobFirstSeen.set(m.id, tNow);
+    // Падение hp с прошлого кадра → запуск сквоша (без событий).
+    const prevHp = mobHp.get(m.id);
+    if (prevHp !== undefined && m.hp < prevHp) mobHitAt.set(m.id, tNow);
+    mobHp.set(m.id, m.hp);
     const age = tNow - mobFirstSeen.get(m.id);
     const appear = Math.min(1, age / 0.25);
     drawMob(ctx, view, m, tNow, P, appear);
   }
   for (const id of mobFirstSeen.keys()) {
-    if (!nowSeen.has(id)) mobFirstSeen.delete(id);
+    if (!nowSeen.has(id)) {
+      mobFirstSeen.delete(id);
+      mobHp.delete(id);
+      mobHitAt.delete(id);
+    }
   }
   drawParticles(ctx, view, fx, P);
 }
