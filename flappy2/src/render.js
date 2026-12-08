@@ -4,9 +4,9 @@
 // читаем (баг 2026-12-08: светлая тема красила игру в белый).
 // Арт-данные мозга — из ../../src/shapes.js (общие с «Обороной мозга»).
 
-import { BRAIN_OUTLINE, BRAIN_FOLDS, withAlpha } from "../../src/shapes.js?v=2";
-import { WORLD, PICKUP_R } from "./world.js?v=2";
-import { POWERUPS } from "./powerups.js?v=2";
+import { BRAIN_OUTLINE, BRAIN_FOLDS, withAlpha } from "../../src/shapes.js?v=3";
+import { WORLD, PICKUP_R } from "./world.js?v=3";
+import { POWERUPS } from "./powerups.js?v=3";
 
 const DARK = "#10152a";
 const DEFAULT_SKIN = { main: "#f472b6", glow: "#ec4899", fold: "#a855f7" };
@@ -25,6 +25,20 @@ const POWER_GLYPH = { shield: "◆", magnet: "⊃", slowmo: "◐", double: "×2"
 // Зона клика кнопки mute (48×48 вокруг центра) — используется main.js.
 export function muteHitZone(w, x, y) {
   return Math.hypot(x - (w - 34), y - 74) <= 24;
+}
+
+// Зоны кнопок ready-экрана: { skin: {x,y,w,h}, daily: {x,y,w,h} }.
+// Едина для рендера и hit-теста в main.js. Две кнопки по центру,
+// под заголовком; на узких экранах сжимаются, не выезжая за края.
+export function readyButtons(w, h) {
+  const bw = Math.min(170, (w - 48) / 2);
+  const gap = 16;
+  const bx = (w - (2 * bw + gap)) / 2;
+  const by = h * 0.62;
+  return {
+    skin: { x: bx, y: by, w: bw, h: 48 },
+    daily: { x: bx + bw + gap, y: by, w: bw, h: 48 },
+  };
 }
 
 function roundRectPath(ctx, x, y, w, h, r) {
@@ -282,7 +296,7 @@ function drawPowerHud(ctx, g, now) {
   }
 }
 
-function drawHud(ctx, g, { w, now, best, muted }) {
+function drawHud(ctx, g, { w, now, best, muted, skinName, todayBest, top3, toast }) {
   ctx.textAlign = "center";
   if (g.phase === "playing") {
     const mult = g.combo.mult;
@@ -300,39 +314,84 @@ function drawHud(ctx, g, { w, now, best, muted }) {
       ctx.fillText(`×${mult}`, w / 2 + 58, 58);
       ctx.shadowBlur = 0;
     }
+    if (g.daily) {
+      ctx.font = "700 13px system-ui, sans-serif";
+      ctx.fillStyle = "#a78bfa";
+      ctx.fillText("ЕЖЕДНЕВКА", w / 2, 86);
+    }
     drawPowerHud(ctx, g, now);
   } else if (g.phase === "ready") {
     ctx.font = "700 34px system-ui, sans-serif";
     ctx.fillStyle = DEFAULT_SKIN.main;
     ctx.shadowColor = DEFAULT_SKIN.glow;
     ctx.shadowBlur = 14;
-    ctx.fillText("⚡ ИМПУЛЬС 2", w / 2, g.height * 0.3);
+    ctx.fillText("⚡ ИМПУЛЬС 2", w / 2, g.height * 0.24);
     ctx.shadowBlur = 0;
     ctx.font = "400 18px system-ui, sans-serif";
     ctx.fillStyle = "rgba(255, 255, 255, 0.8)";
-    ctx.fillText("тапни — взлети", w / 2, g.height * 0.3 + 34);
+    ctx.fillText("тапни — взлети", w / 2, g.height * 0.24 + 34);
     ctx.font = "400 15px system-ui, sans-serif";
     ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
-    ctx.fillText(`РЕКОРД: ${best}`, w / 2, g.height * 0.3 + 62);
+    ctx.fillText(`РЕКОРД: ${best}`, w / 2, g.height * 0.24 + 60);
+    if (todayBest > 0) {
+      ctx.fillText(`СЕГОДНЯ: ${todayBest}`, w / 2, g.height * 0.24 + 82);
+    }
+    // Кнопки: скин и ежедневка (зоны — readyButtons, hit-test в main.js).
+    const btns = readyButtons(w, g.height);
+    drawReadyButton(ctx, btns.skin, `СКИН: ${skinName || "…"}`, "#f472b6");
+    drawReadyButton(ctx, btns.daily, "ЕЖЕДНЕВКА", "#a78bfa");
   } else {
     ctx.font = "700 30px system-ui, sans-serif";
     ctx.fillStyle = "#ffffff";
-    ctx.fillText(`СЧЁТ: ${g.score}`, w / 2, g.height * 0.34);
+    ctx.fillText(`СЧЁТ: ${g.score}`, w / 2, g.height * 0.3);
     ctx.font = "400 20px system-ui, sans-serif";
     ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
-    ctx.fillText(`РЕКОРД: ${best}`, w / 2, g.height * 0.34 + 32);
+    ctx.fillText(`РЕКОРД: ${best}`, w / 2, g.height * 0.3 + 32);
+    if (top3 && top3.length) {
+      ctx.font = "400 16px system-ui, sans-serif";
+      ctx.fillStyle = "rgba(255, 255, 255, 0.65)";
+      ctx.fillText(`ТОП-3: ${top3.map((e) => e.score).join(" · ")}`, w / 2, g.height * 0.3 + 60);
+    }
     ctx.font = "400 18px system-ui, sans-serif";
     ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
-    ctx.fillText("тап — ещё раз", w / 2, g.height * 0.34 + 66);
+    ctx.fillText("тап — ещё раз", w / 2, g.height * 0.3 + (top3 && top3.length ? 92 : 62));
+    // Тост достижений: 3 секунды с затуханием в последнюю секунду.
+    if (toast && toast.text && now < toast.until) {
+      const alpha = Math.min(1, (toast.until - now) / 1000);
+      ctx.font = "700 17px system-ui, sans-serif";
+      ctx.fillStyle = withAlpha("#facc15", alpha);
+      ctx.shadowColor = withAlpha("#facc15", alpha);
+      ctx.shadowBlur = 10;
+      ctx.fillText(toast.text, w / 2, g.height * 0.3 - 36);
+      ctx.shadowBlur = 0;
+    }
   }
   ctx.textAlign = "start";
   if (muted !== undefined) drawMute(ctx, w, muted);
 }
 
+// Кнопка ready-экрана: скруглённый прямоугольник примитивами + подпись.
+function drawReadyButton(ctx, r, label, color) {
+  roundRectPath(ctx, r.x, r.y, r.w, r.h, r.h / 2);
+  ctx.fillStyle = withAlpha(color, 0.12);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.font = "700 14px system-ui, sans-serif";
+  ctx.fillStyle = color;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, r.x + r.w / 2, r.y + r.h / 2 + 1);
+  ctx.textAlign = "start";
+  ctx.textBaseline = "alphabetic";
+}
+
 // Кадр целиком. now — РЕАЛЬНОЕ время (мс) для дуг остатка усилений;
 // shake — амплитуда тряски в px (0 — без тряски); skin — палитра мозга;
-// muted !== undefined — рисовать кнопку mute.
-export function draw(ctx, g, { w, h, particles = null, shake = 0, best = 0, skin = null, muted = undefined, now = 0 }) {
+// muted !== undefined — рисовать кнопку mute; skinName/todayBest/top3/toast —
+// мета-элементы ready/death-экранов (Task 15).
+export function draw(ctx, g, { w, h, particles = null, shake = 0, best = 0, skin = null, muted = undefined, now = 0, skinName = "", todayBest = 0, top3 = null, toast = null }) {
   ctx.save();
   if (shake > 0) {
     ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
@@ -342,6 +401,6 @@ export function draw(ctx, g, { w, h, particles = null, shake = 0, best = 0, skin
   drawPickups(ctx, g);
   drawBrain(ctx, g, skin || DEFAULT_SKIN);
   drawParticles(ctx, particles);
-  drawHud(ctx, g, { w, now, best, muted });
+  drawHud(ctx, g, { w, now, best, muted, skinName, todayBest, top3, toast });
   ctx.restore();
 }

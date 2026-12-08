@@ -2,11 +2,11 @@
 // Без DOM. Позиция мозга — flight.y; bird хранит x и r.
 // Очки = комбо-множитель × двойник; щит/фаза спасают от удара с инвульном.
 
-import { createFlight, flapFlight, stepFlight, PHYS } from "./physics.js?v=2";
-import { createWorld, stepWorld, WORLD } from "./world.js?v=2";
-import { checkHit } from "./collision.js?v=2";
-import { createPowers, applyPowerup, activePowers } from "./powerups.js?v=2";
-import { createCombo, registerPass, registerPickup } from "./combo.js?v=2";
+import { createFlight, flapFlight, stepFlight, PHYS } from "./physics.js?v=3";
+import { createWorld, stepWorld, WORLD } from "./world.js?v=3";
+import { checkHit } from "./collision.js?v=3";
+import { createPowers, applyPowerup, activePowers } from "./powerups.js?v=3";
+import { createCombo, registerPass, registerPickup } from "./combo.js?v=3";
 
 const READY_Y = 0.45; // стартовая высота (доля высоты экрана)
 const BIRD_R = 16;
