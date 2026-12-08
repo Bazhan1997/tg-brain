@@ -7,6 +7,7 @@
 import { THEME } from "./theme.js";
 import { statValue, upgradePrice } from "./economy.js";
 import { CELLS_MAX } from "./game.js";
+import { isBossWave } from "./waves.js";
 
 const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
 
@@ -72,8 +73,22 @@ function statReadout(id, level) {
   return String(Math.round(v));
 }
 
+// Состояние juice-эффектов HUD (модульное: одна игровая сессия на страницу).
+let lastPhase = "";
+let draftShownAt = 0;
+let prevDopamine = 0;
+let goldFlashAt = -10;
+const statFlashAt = { clarity: -10, focus: -10, radius: -10 };
+let prevStats = null;
+
 export function drawHud(ctx, view, game, layout, ui, P) {
+  const t = ui.t ?? 0;
   const w = view.w;
+  // Переход фаз: таймер появления драфта.
+  if (game.phase !== lastPhase) {
+    if (game.phase === "draft") draftShownAt = t;
+    lastPhase = game.phase;
+  }
   // Верхняя панель: волна, дофамин, полоса клеток — в неоновой рамке.
   panel3d(ctx, P, 6, 6, w - 12, 44, 10, {
     border: P.glowA,
@@ -85,8 +100,12 @@ export function drawHud(ctx, view, game, layout, ui, P) {
   ctx.textAlign = "left";
   ctx.fillStyle = P.text;
   ctx.fillText("🌊 Волна " + game.wave, 16, 20);
-  // Дофамин — справа, но ЛЕВЕЕ кнопок скорости/паузы.
+  // Дофамин — справа, но ЛЕВЕЕ кнопок скорости/паузы; вспышка при приросте.
+  if (game.dopamine > prevDopamine + 0.5) goldFlashAt = t;
+  prevDopamine = game.dopamine;
+  const goldPop = 1 + 0.25 * Math.max(0, 1 - (t - goldFlashAt) / 0.3);
   ctx.textAlign = "right";
+  ctx.font = "600 " + Math.round(14 * goldPop) + "px system-ui, sans-serif";
   ctx.fillStyle = P.gold;
   ctx.fillText("⚡ " + Math.floor(game.dopamine), w - 116, 20);
   // Полоса клеток.
@@ -108,16 +127,28 @@ export function drawHud(ctx, view, game, layout, ui, P) {
   ctx.fillText(Math.ceil(game.cells) + " / " + CELLS_MAX, w / 2, by + bh / 2 + 0.5);
 
   // Кнопки статов: имя → пояснение+значение → уровень+цена, в фаске.
+  // Вспышка панели при покупке уровня.
+  if (!prevStats) prevStats = { ...game.stats };
   for (const s of layout.stats) {
     const meta = THEME.stats[s.id];
     const level = game.stats[s.id];
+    if (level > (prevStats[s.id] ?? level)) statFlashAt[s.id] = t;
+    prevStats[s.id] = level;
     const price = upgradePrice(s.id, level);
     const affordable = game.dopamine >= price;
+    const flash = Math.max(0, 1 - (t - statFlashAt[s.id]) / 0.5);
     panel3d(ctx, P, s.x, s.y, s.w, s.h, 10, {
-      border: affordable ? P.accent : P.hint,
-      borderAlpha: affordable ? 0.8 : 0.3,
+      border: flash > 0 ? P.gold : affordable ? P.accent : P.hint,
+      borderAlpha: flash > 0 ? 0.5 + 0.5 * flash : affordable ? 0.8 : 0.3,
       alpha: affordable ? 1 : 0.75,
     });
+    if (flash > 0) {
+      rr(ctx, s.x, s.y, s.w, s.h, 10);
+      ctx.fillStyle = P.gold;
+      ctx.globalAlpha = flash * 0.15;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     ctx.globalAlpha = affordable ? 1 : 0.55;
     ctx.textAlign = "left";
     ctx.font = "600 12px system-ui, sans-serif";
@@ -158,18 +189,24 @@ export function drawHud(ctx, view, game, layout, ui, P) {
   );
 
   // Баннер волны: появляется на старте волны, затемняет за 1.8 сек.
+  // Босс-волна — янтарный текст с предупреждением.
   const age = ui.bannerAge ?? -10;
   if (age >= 0 && age < 1.8) {
     const a = Math.min(age / 0.25, 1) * Math.min(Math.max(1.8 - age, 0) / 0.5, 1);
     const pop = 1 + 0.12 * Math.max(0, 1 - age / 0.25);
+    const boss = isBossWave(game.wave);
     ctx.globalAlpha = a;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = "700 " + Math.round(26 * pop) + "px system-ui, sans-serif";
-    ctx.fillStyle = P.text;
-    ctx.shadowColor = P.glowA;
+    ctx.fillStyle = boss ? P.gold : P.text;
+    ctx.shadowColor = boss ? P.gold : P.glowA;
     ctx.shadowBlur = 12;
-    ctx.fillText("🌊 Волна " + game.wave, view.w / 2, view.h * 0.3);
+    ctx.fillText(
+      (boss ? "⚠️ Волна " + game.wave + " — БОСС" : "🌊 Волна " + game.wave),
+      view.w / 2,
+      view.h * 0.3
+    );
     ctx.shadowBlur = 0;
     ctx.globalAlpha = 1;
   }
@@ -184,30 +221,50 @@ function drawIconButton(ctx, P, z, emoji) {
   ctx.fillText(emoji, z.x + z.w / 2, z.y + z.h / 2 + 1);
 }
 
-export function drawDraft(ctx, view, game, layout, P) {
+export function drawDraft(ctx, view, game, layout, P, ui = {}) {
+  const t = ui.t ?? 0;
   ctx.fillStyle = "rgba(0,0,0,0.6)";
   ctx.fillRect(0, 0, view.w, view.h);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
+  // Появление: затемнение + карточки всплывают со стаггером.
+  const appear = Math.min(1, Math.max(0, (t - draftShownAt) / 0.3));
+  ctx.globalAlpha = appear;
   ctx.font = "700 16px system-ui, sans-serif";
   ctx.fillStyle = P.text;
   const titleY = layout.draft[0].y - 32;
   ctx.fillText("⚡ Выбор перка", view.w / 2, titleY);
+  ctx.globalAlpha = 1;
+
+  const ease = (i, delay) => {
+    const k = Math.min(1, Math.max(0, (t - draftShownAt - delay - i * 0.07) / 0.25));
+    return 1 - Math.pow(1 - k, 3);
+  };
 
   if (game.draftOffers.length === 0) {
     // Пул исчерпан: одна кнопка «+50⚡» на месте skip.
+    const k = ease(0, 0.15);
     const z = layout.skip;
+    ctx.save();
+    ctx.globalAlpha = k;
+    ctx.translate(0, (1 - k) * 24);
     panel3d(ctx, P, z.x, z.y, z.w, z.h, 10, { border: P.gold, borderAlpha: 0.9 });
     ctx.font = "700 14px system-ui, sans-serif";
     ctx.fillStyle = P.gold;
     ctx.fillText("Пул исчерпан · +50⚡", z.x + z.w / 2, z.y + z.h / 2);
+    ctx.restore();
     return;
   }
 
   for (let i = 0; i < layout.draft.length; i++) {
+    const k = ease(i, 0.05);
+    if (k <= 0) continue;
     const z = layout.draft[i];
     const perk = THEME.perks[game.draftOffers[i]];
     if (!perk) continue;
+    ctx.save();
+    ctx.globalAlpha = k;
+    ctx.translate(0, (1 - k) * 28);
     panel3d(ctx, P, z.x, z.y, z.w, z.h, 12, { border: P.accent, borderAlpha: 0.7 });
     ctx.font = Math.round(Math.min(36, z.w * 0.12)) + "px " + EMOJI_FONT;
     ctx.fillStyle = P.text;
@@ -223,14 +280,22 @@ export function drawDraft(ctx, view, game, layout, P) {
     descLines.slice(0, 3).forEach((line, li) => {
       ctx.fillText(line, z.x + z.w / 2, z.y + 86 + li * 12);
     });
+    ctx.restore();
   }
 
   // Кнопка пропуска.
-  const z = layout.skip;
-  panel3d(ctx, P, z.x, z.y, z.w, z.h, 10, { border: P.hint, borderAlpha: 0.6 });
-  ctx.font = "600 13px system-ui, sans-serif";
-  ctx.fillStyle = P.text;
-  ctx.fillText("Пропустить · +20⚡", z.x + z.w / 2, z.y + z.h / 2);
+  const ks = ease(0, 0.3);
+  if (ks > 0) {
+    const z = layout.skip;
+    ctx.save();
+    ctx.globalAlpha = ks;
+    ctx.translate(0, (1 - ks) * 20);
+    panel3d(ctx, P, z.x, z.y, z.w, z.h, 10, { border: P.hint, borderAlpha: 0.6 });
+    ctx.font = "600 13px system-ui, sans-serif";
+    ctx.fillStyle = P.text;
+    ctx.fillText("Пропустить · +20⚡", z.x + z.w / 2, z.y + z.h / 2);
+    ctx.restore();
+  }
 }
 
 export function drawGameOver(ctx, view, game, layout, ui, P) {

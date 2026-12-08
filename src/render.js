@@ -120,6 +120,7 @@ export function createRenderer(canvas, themeParams) {
   // Тряска экрана — вызывается из main на coreHit.
   let shakeT = 0;
   let lastDraw = performance.now();
+  const startAt = performance.now(); // интро-полёт арены при загрузке
 
   // Статичные слои: перерисовываются только на resize.
   let bgLayer = null;
@@ -187,8 +188,19 @@ export function createRenderer(canvas, themeParams) {
       const power = 6 * (shakeT / 0.3);
       ctx.translate((Math.random() - 0.5) * 2 * power, (Math.random() - 0.5) * 2 * power);
     }
+    // Интро: арена «взлетает» — масштаб и проявление за 0.7с.
+    const introK = Math.min(1, (now - startAt) / 700);
+    if (introK < 1) {
+      const ease = 1 - Math.pow(1 - introK, 3);
+      const s = 0.88 + 0.12 * ease;
+      ctx.translate(view.cx, view.cy);
+      ctx.scale(s, s);
+      ctx.translate(-view.cx, -view.cy);
+      ctx.globalAlpha = ease;
+    }
     ctx.drawImage(dishLayer, 0, 0, w, h);
     drawScene(ctx, view, game, fx, t, P);
+    ctx.globalAlpha = 1;
     ctx.restore(); // конец тряски
 
     // Пульс красной кромки на прорыве к ядру (в экранных координатах).
