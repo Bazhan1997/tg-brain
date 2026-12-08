@@ -9,6 +9,8 @@ export function viewFor(width, height) {
     isoX: scale,
     isoY: scale / 2,
     scale,
+    w: width,
+    h: height,
   };
 }
 

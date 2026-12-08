@@ -14,6 +14,8 @@ test("iso: viewFor — арена влезает в портрет и альбо
 
 test("iso: project — центр и оси", () => {
   const v = viewFor(400, 800);
+  assert.equal(v.w, 400);
+  assert.equal(v.h, 800);
   const c = project(v, 0, 0);
   assert.equal(c.sx, v.cx);
   assert.equal(c.sy, v.cy);

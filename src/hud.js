@@ -1,0 +1,262 @@
+// UI-слой: верхняя панель, кнопки статов, пауза/скорость, драфт, game over,
+// пауза. Координаты — CSS-пиксели (dpr уже в трансформе оркестратора);
+// зоны — из input.js (layout), контракт зон не меняется.
+// Рамки панелей — изометрически-согласованные: фаска-тень снизу,
+// подсветка сверху, неоновая обводка.
+
+import { THEME } from "./theme.js";
+import { statValue, upgradePrice } from "./economy.js";
+import { CELLS_MAX } from "./game.js";
+
+const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
+
+function rr(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+function wrapText(ctx, text, maxWidth) {
+  const words = String(text).split(" ");
+  const lines = [];
+  let line = "";
+  for (const word of words) {
+    const test = line ? line + " " + word : word;
+    if (ctx.measureText(test).width > maxWidth && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = test;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+// Панель с фаской: тень-грань снизу (+3px), тело, неоновая обводка,
+// тонкая подсветка верхней кромки.
+function panel3d(ctx, P, x, y, w, h, r, opts = {}) {
+  const { fill, border, borderAlpha = 0.8, alpha = 1 } = opts;
+  ctx.globalAlpha = alpha;
+  rr(ctx, x, y + 3, w, h, r);
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  ctx.fill();
+  rr(ctx, x, y, w, h, r);
+  ctx.fillStyle = fill ?? P.panel;
+  ctx.fill();
+  if (border) {
+    ctx.strokeStyle = border;
+    ctx.globalAlpha = alpha * borderAlpha;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+  }
+  ctx.strokeStyle = "rgba(255,255,255,0.10)";
+  ctx.beginPath();
+  ctx.moveTo(x + r, y + 1);
+  ctx.lineTo(x + w - r, y + 1);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+// Текущее значение стата человеческим языком: урон / выстрелы в секунду / радиус.
+function statReadout(id, level) {
+  const v = statValue(id, level);
+  if (id === "focus") return v.toFixed(2).replace(/0$/, "") + "/с";
+  if (id === "radius") return v.toFixed(2);
+  return String(Math.round(v));
+}
+
+export function drawHud(ctx, view, game, layout, ui, P) {
+  const w = view.w;
+  // Верхняя панель: волна, дофамин, полоса клеток — в неоновой рамке.
+  panel3d(ctx, P, 6, 6, w - 12, 44, 10, {
+    border: P.glowA,
+    borderAlpha: 0.25,
+    alpha: 0.85,
+  });
+  ctx.textBaseline = "middle";
+  ctx.font = "600 14px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillStyle = P.text;
+  ctx.fillText("🌊 Волна " + game.wave, 16, 20);
+  // Дофамин — справа, но ЛЕВЕЕ кнопок скорости/паузы.
+  ctx.textAlign = "right";
+  ctx.fillStyle = P.gold;
+  ctx.fillText("⚡ " + Math.floor(game.dopamine), w - 116, 20);
+  // Полоса клеток.
+  const bw = w - 32;
+  const bh = 7;
+  const by = 33;
+  rr(ctx, 16, by, bw, bh, 4);
+  ctx.fillStyle = "rgba(255,255,255,0.12)";
+  ctx.fill();
+  const frac = Math.max(0, Math.min(1, game.cells / CELLS_MAX));
+  if (frac > 0) {
+    rr(ctx, 16, by, bw * frac, bh, 4);
+    ctx.fillStyle = frac > 0.6 ? P.success : frac > 0.3 ? P.gold : P.danger;
+    ctx.fill();
+  }
+  ctx.textAlign = "center";
+  ctx.font = "600 10px system-ui, sans-serif";
+  ctx.fillStyle = P.text;
+  ctx.fillText(Math.ceil(game.cells) + " / " + CELLS_MAX, w / 2, by + bh / 2 + 0.5);
+
+  // Кнопки статов: имя → пояснение+значение → уровень+цена, в фаске.
+  for (const s of layout.stats) {
+    const meta = THEME.stats[s.id];
+    const level = game.stats[s.id];
+    const price = upgradePrice(s.id, level);
+    const affordable = game.dopamine >= price;
+    panel3d(ctx, P, s.x, s.y, s.w, s.h, 10, {
+      border: affordable ? P.accent : P.hint,
+      borderAlpha: affordable ? 0.8 : 0.3,
+      alpha: affordable ? 1 : 0.75,
+    });
+    ctx.globalAlpha = affordable ? 1 : 0.55;
+    ctx.textAlign = "left";
+    ctx.font = "600 12px system-ui, sans-serif";
+    ctx.fillStyle = P.text;
+    ctx.fillText(meta.emoji + " " + meta.name, s.x + 8, s.y + 13);
+    ctx.font = "400 9px system-ui, sans-serif";
+    ctx.fillStyle = P.hint;
+    ctx.fillText(meta.desc, s.x + 8, s.y + 28);
+    ctx.textAlign = "right";
+    ctx.font = "600 9px system-ui, sans-serif";
+    ctx.fillStyle = P.text;
+    ctx.fillText(statReadout(s.id, level), s.x + s.w - 8, s.y + 28);
+    ctx.textAlign = "left";
+    ctx.font = "600 10px system-ui, sans-serif";
+    ctx.fillStyle = P.hint;
+    ctx.fillText("ур. " + level, s.x + 8, s.y + 44);
+    ctx.textAlign = "right";
+    ctx.font = "600 11px system-ui, sans-serif";
+    ctx.fillStyle = affordable ? P.gold : P.danger;
+    ctx.fillText("⚡" + price, s.x + s.w - 8, s.y + 44);
+    ctx.globalAlpha = 1;
+  }
+
+  // Кнопки паузы/скорости — поверх HUD.
+  drawIconButton(ctx, P, layout.pause, ui.paused ? "▶️" : "⏸");
+  panel3d(ctx, P, layout.speed.x, layout.speed.y, layout.speed.w, layout.speed.h, 10, {
+    border: P.hint,
+    borderAlpha: 0.4,
+  });
+  ctx.font = "700 13px system-ui, sans-serif";
+  ctx.fillStyle = (ui.speed ?? 1) > 1 ? P.gold : P.text;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(
+    "×" + (ui.speed ?? 1),
+    layout.speed.x + layout.speed.w / 2,
+    layout.speed.y + layout.speed.h / 2
+  );
+}
+
+function drawIconButton(ctx, P, z, emoji) {
+  panel3d(ctx, P, z.x, z.y, z.w, z.h, 10, { border: P.hint, borderAlpha: 0.5 });
+  ctx.font = Math.round(z.h * 0.45) + "px " + EMOJI_FONT;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = P.text;
+  ctx.fillText(emoji, z.x + z.w / 2, z.y + z.h / 2 + 1);
+}
+
+export function drawDraft(ctx, view, game, layout, P) {
+  ctx.fillStyle = "rgba(0,0,0,0.6)";
+  ctx.fillRect(0, 0, view.w, view.h);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "700 16px system-ui, sans-serif";
+  ctx.fillStyle = P.text;
+  const titleY = layout.draft[0].y - 32;
+  ctx.fillText("⚡ Выбор перка", view.w / 2, titleY);
+
+  if (game.draftOffers.length === 0) {
+    // Пул исчерпан: одна кнопка «+50⚡» на месте skip.
+    const z = layout.skip;
+    panel3d(ctx, P, z.x, z.y, z.w, z.h, 10, { border: P.gold, borderAlpha: 0.9 });
+    ctx.font = "700 14px system-ui, sans-serif";
+    ctx.fillStyle = P.gold;
+    ctx.fillText("Пул исчерпан · +50⚡", z.x + z.w / 2, z.y + z.h / 2);
+    return;
+  }
+
+  for (let i = 0; i < layout.draft.length; i++) {
+    const z = layout.draft[i];
+    const perk = THEME.perks[game.draftOffers[i]];
+    if (!perk) continue;
+    panel3d(ctx, P, z.x, z.y, z.w, z.h, 12, { border: P.accent, borderAlpha: 0.7 });
+    ctx.font = Math.round(Math.min(36, z.w * 0.12)) + "px " + EMOJI_FONT;
+    ctx.fillStyle = P.text;
+    ctx.fillText(perk.emoji, z.x + z.w / 2, z.y + 26);
+    ctx.font = "700 12px system-ui, sans-serif";
+    const nameLines = wrapText(ctx, perk.name, z.w - 12);
+    nameLines.slice(0, 2).forEach((line, li) => {
+      ctx.fillText(line, z.x + z.w / 2, z.y + 58 + li * 14);
+    });
+    ctx.font = "400 10px system-ui, sans-serif";
+    ctx.fillStyle = P.hint;
+    const descLines = wrapText(ctx, perk.desc, z.w - 12);
+    descLines.slice(0, 3).forEach((line, li) => {
+      ctx.fillText(line, z.x + z.w / 2, z.y + 86 + li * 12);
+    });
+  }
+
+  // Кнопка пропуска.
+  const z = layout.skip;
+  panel3d(ctx, P, z.x, z.y, z.w, z.h, 10, { border: P.hint, borderAlpha: 0.6 });
+  ctx.font = "600 13px system-ui, sans-serif";
+  ctx.fillStyle = P.text;
+  ctx.fillText("Пропустить · +20⚡", z.x + z.w / 2, z.y + z.h / 2);
+}
+
+export function drawGameOver(ctx, view, game, layout, ui, P) {
+  ctx.fillStyle = "rgba(0,0,0,0.7)";
+  ctx.fillRect(0, 0, view.w, view.h);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "700 20px system-ui, sans-serif";
+  ctx.fillStyle = P.text;
+  ctx.fillText("💀 Мозг пал", view.w / 2, layout.restart.y - 90);
+  ctx.font = "600 14px system-ui, sans-serif";
+  ctx.fillText("Ты продержался(ась) " + game.wave + " волн", view.w / 2, layout.restart.y - 56);
+  ctx.font = "400 13px system-ui, sans-serif";
+  ctx.fillStyle = P.gold;
+  ctx.fillText("🏆 Рекорд: " + (ui.best ?? game.wave) + " волн", view.w / 2, layout.restart.y - 30);
+
+  drawButton(ctx, P, layout.restart, "🔄 Заново", P.accent);
+  drawButton(ctx, P, layout.share, "📤 Поделиться", P.hint);
+}
+
+function drawButton(ctx, P, z, label, color) {
+  panel3d(ctx, P, z.x, z.y, z.w, z.h, 10, { border: color, borderAlpha: 0.9 });
+  ctx.font = "700 14px system-ui, sans-serif";
+  ctx.fillStyle = P.text;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, z.x + z.w / 2, z.y + z.h / 2);
+}
+
+export function drawPause(ctx, view, P) {
+  ctx.fillStyle = "rgba(0,0,0,0.5)";
+  ctx.fillRect(0, 0, view.w, view.h);
+  const w = 260;
+  const h = 96;
+  const x = view.w / 2 - w / 2;
+  const y = view.h / 2 - h / 2;
+  panel3d(ctx, P, x, y, w, h, 12, { border: P.glowA, borderAlpha: 0.5 });
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "700 22px system-ui, sans-serif";
+  ctx.fillStyle = P.text;
+  ctx.fillText("⏸ Пауза", view.w / 2, view.h / 2 - 14);
+  ctx.font = "400 13px system-ui, sans-serif";
+  ctx.fillStyle = P.hint;
+  ctx.fillText("тап — продолжить", view.w / 2, view.h / 2 + 16);
+}

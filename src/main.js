@@ -191,3 +191,12 @@ canvas.addEventListener("pointerdown", (e) => {
   const zone = hitZone(layout, e.clientX - rect.left, e.clientY - rect.top);
   handleZone(zone);
 });
+
+// Дев-хук живой приёмки (драфт-скриншоты, game over): только при ?dev в URL.
+if (new URLSearchParams(location.search).has("dev")) {
+  window.__brain = {
+    get game() {
+      return game;
+    },
+  };
+}
