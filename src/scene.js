@@ -15,6 +15,8 @@ const EMOJI_FONT = '"Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", s
 // (в device-px) и дальше копируется drawImage — быстро и без капризов
 // растеризации в живом контексте. Ключ: эмодзи + физический размер.
 const spriteCache = new Map();
+// Время первого кадра каждого моба (spawn scale-in); чистится по Living id.
+const mobFirstSeen = new Map();
 function emojiSprite(emoji, phys) {
   const key = emoji + "@" + phys;
   let s = spriteCache.get(key);
@@ -239,8 +241,9 @@ function drawDrone(ctx, view, game, P) {
   glowOff(ctx);
 }
 
-function drawMob(ctx, view, m, tNow, P) {
-  const size = mobFontSize(m.type, view.scale);
+function drawMob(ctx, view, m, tNow, P, appear = 1) {
+  // Spawn scale-in: моб «вырастает» из портала за 0.25с.
+  const size = mobFontSize(m.type, view.scale) * (0.4 + 0.6 * appear);
   const bob = Math.sin(tNow * 3 + m.id) * view.scale * 0.02;
   const ground = project(view, m.x, m.y, 0);
   // Аура босса: золотое свечение на полу под мобом.
@@ -363,7 +366,18 @@ export function drawScene(ctx, view, game, fx, tNow, P) {
   drawPedestal(ctx, view, game, tNow, P, excite);
   drawDrone(ctx, view, game, P);
   // Мобы: сортировка по глубине — задние рисуются первыми.
+  // Spawn scale-in: время первого кадра каждого id (модульный реестр).
+  const nowSeen = new Set();
   const sorted = [...game.mobs].sort((a, b) => depth(a.x, a.y) - depth(b.x, b.y));
-  for (const m of sorted) drawMob(ctx, view, m, tNow, P);
+  for (const m of sorted) {
+    nowSeen.add(m.id);
+    if (!mobFirstSeen.has(m.id)) mobFirstSeen.set(m.id, tNow);
+    const age = tNow - mobFirstSeen.get(m.id);
+    const appear = Math.min(1, age / 0.25);
+    drawMob(ctx, view, m, tNow, P, appear);
+  }
+  for (const id of mobFirstSeen.keys()) {
+    if (!nowSeen.has(id)) mobFirstSeen.delete(id);
+  }
   drawParticles(ctx, view, fx, P);
 }
