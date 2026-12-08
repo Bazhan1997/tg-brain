@@ -167,6 +167,8 @@ test("game: босс-волна — план содержит boss; его см�
   boss.hp = 0;
   const ev = tick(g, 0.01);
   assert.ok(ev.some((e) => e.type === "bossKill"), "нет bossKill");
+  const bk = ev.find((e) => e.type === "bossKill");
+  assert.ok(Number.isFinite(bk.x) && Number.isFinite(bk.y), "у bossKill нет координат");
   const dooms = g.mobs.filter((m) => m.type === "doom");
   assert.equal(dooms.length, 3, "босс родил не 3 doom");
   // doom от босса — скейл текущей волны

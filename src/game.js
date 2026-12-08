@@ -211,7 +211,7 @@ export function tick(game, dt) {
       game.cells = Math.min(CELLS_MAX, game.cells + lifestealHeal(game.perks));
     }
     if (m.type === "boss") {
-      events.push({ type: "bossKill" });
+      events.push({ type: "bossKill", x: m.x, y: m.y });
       // «срыв»: босс рождает BOSS_SPAWNS_DOOM doom в своей позиции,
       // скейл — текущей волны.
       const hpS = scaleHp(game.wave);
