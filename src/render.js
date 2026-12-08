@@ -1,48 +1,118 @@
-// Оркестратор рендера: фон → изометрическая сцена (scene.js) → UI (hud.js).
-// Только браузерные API; игровой стейт — данные из game.js.
-// Палитра: Telegram themeParams или fallback.
+// Оркестратор рендера: offscreen-слои (фон-параллакс + чаша) → изометрическая
+// сцена (scene.js) → UI (hud.js). Только браузерные API; игровой стейт — данные
+// из game.js. Палитра: paletteFor из theme.js (themeParams + fallback).
 
 import { viewFor } from "./iso.js";
-import { drawScene } from "./scene.js";
+import { paletteFor } from "./theme.js";
+import { drawScene, drawDish } from "./scene.js";
 import { drawHud, drawDraft, drawGameOver, drawPause } from "./hud.js";
 
-const DEFAULT_PALETTE = {
-  bg: "#17212b",
-  panel: "#232e3c",
-  text: "#e9edf0",
-  hint: "#8a99a8",
-  accent: "#64b5f6",
-  glowA: "#4dd7e6",
-  glowB: "#e668c7",
-  danger: "#ff5252",
-  success: "#4caf50",
-  gold: "#ffd54f",
-};
+// #rrggbb → rgba с альфой; не-hex — безопасный белый.
+function hexA(hex, a) {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return "rgba(255,255,255," + a + ")";
+  const n = parseInt(m[1], 16);
+  return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
+}
 
-// Палитра из Telegram themeParams; недостающее — из fallback-палитры.
-export function paletteFromThemeParams(tp) {
-  const p = tp || {};
-  return {
-    bg: p.bg_color ?? DEFAULT_PALETTE.bg,
-    panel: p.secondary_bg_color ?? DEFAULT_PALETTE.panel,
-    text: p.text_color ?? DEFAULT_PALETTE.text,
-    hint: p.hint_color ?? DEFAULT_PALETTE.hint,
-    accent: p.link_color ?? DEFAULT_PALETTE.accent,
-    glowA: p.link_color ?? DEFAULT_PALETTE.glowA,
-    glowB: DEFAULT_PALETTE.glowB,
-    danger: DEFAULT_PALETTE.danger,
-    success: DEFAULT_PALETTE.success,
-    gold: DEFAULT_PALETTE.gold,
+// Детерминированный rng: дендриты одинаковы при любом resize.
+function mulberry(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+// Статичный фон: база + глубинное свечение + дендриты + нейрон-точки + виньетка.
+// Рисуется один раз на resize в offscreen-канвас с отступом pad на дрейф.
+function paintBackground(x, W, H, P) {
+  x.fillStyle = P.bg;
+  x.fillRect(0, 0, W, H);
+  const g = x.createRadialGradient(W / 2, H * 0.62, 0, W / 2, H * 0.62, Math.max(W, H) * 0.7);
+  g.addColorStop(0, hexA(P.glowA, 0.06));
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, W, H);
+  // Дендриты: ветвящиеся кривые от краёв к центру.
+  const rnd = mulberry(42);
+  x.lineWidth = 1;
+  for (let i = 0; i < 14; i++) {
+    const side = rnd();
+    let px = side < 0.25 ? 0 : side < 0.5 ? W : rnd() * W;
+    let py = side < 0.25 ? rnd() * H : side < 0.5 ? rnd() * H : side < 0.75 ? 0 : H;
+    x.strokeStyle = hexA(P.glowA, 0.04 + rnd() * 0.05);
+    x.beginPath();
+    x.moveTo(px, py);
+    let ang = Math.atan2(H / 2 - py, W / 2 - px) + (rnd() - 0.5);
+    for (let s = 0; s < 5; s++) {
+      const len = 40 + rnd() * 90;
+      const nx = px + Math.cos(ang) * len;
+      const ny = py + Math.sin(ang) * len;
+      const mx = (px + nx) / 2 + (rnd() - 0.5) * 60;
+      const my = (py + ny) / 2 + (rnd() - 0.5) * 60;
+      x.quadraticCurveTo(mx, my, nx, ny);
+      px = nx;
+      py = ny;
+      ang += (rnd() - 0.5) * 1.2;
+      // Боковая ветка.
+      if (rnd() < 0.45) {
+        const bl = 20 + rnd() * 50;
+        const ba = ang + (rnd() < 0.5 ? 1 : -1) * (0.6 + rnd() * 0.8);
+        x.moveTo(px, py);
+        x.lineTo(px + Math.cos(ba) * bl, py + Math.sin(ba) * bl);
+        x.moveTo(px, py);
+      }
+    }
+    x.stroke();
+  }
+  // Нейрон-точки.
+  for (let i = 0; i < 46; i++) {
+    x.fillStyle = hexA(rnd() < 0.7 ? P.glowA : P.glowB, 0.04 + rnd() * 0.06);
+    x.beginPath();
+    x.arc(rnd() * W, rnd() * H, 0.8 + rnd() * 1.6, 0, Math.PI * 2);
+    x.fill();
+  }
+  // Виньетка.
+  const v = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
+  v.addColorStop(0, "rgba(0,0,0,0)");
+  v.addColorStop(1, "rgba(0,0,0,0.4)");
+  x.fillStyle = v;
+  x.fillRect(0, 0, W, H);
 }
 
 export function createRenderer(canvas, themeParams) {
   const ctx = canvas.getContext("2d");
-  const P = paletteFromThemeParams(themeParams);
+  const P = paletteFor(themeParams);
 
   // Тряска экрана — вызывается из main на coreHit.
   let shakeT = 0;
   let lastDraw = performance.now();
+
+  // Статичные слои: перерисовываются только на resize.
+  let bgLayer = null;
+  let dishLayer = null;
+  let layerKey = "";
+
+  function rebuildLayers(w, h, dpr) {
+    const pad = 16;
+    bgLayer = document.createElement("canvas");
+    bgLayer.width = Math.max(1, Math.round((w + pad * 2) * dpr));
+    bgLayer.height = Math.max(1, Math.round((h + pad * 2) * dpr));
+    const bx = bgLayer.getContext("2d");
+    bx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paintBackground(bx, w + pad * 2, h + pad * 2, P);
+
+    dishLayer = document.createElement("canvas");
+    dishLayer.width = Math.max(1, Math.round(w * dpr));
+    dishLayer.height = Math.max(1, Math.round(h * dpr));
+    const dx = dishLayer.getContext("2d");
+    dx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawDish(dx, viewFor(w, h), P);
+  }
 
   function draw(game, layout, fx, ui = {}) {
     const now = performance.now();
@@ -54,20 +124,29 @@ export function createRenderer(canvas, themeParams) {
     const h = canvas.height / dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Фон.
-    ctx.fillStyle = P.bg;
-    ctx.fillRect(0, 0, w, h);
+    const key = w + "x" + h + "x" + dpr;
+    if (key !== layerKey) {
+      layerKey = key;
+      rebuildLayers(w, h, dpr);
+    }
+
+    // Фон с медленным дрейфом (параллакс-иллюзия).
+    const t = now / 1000;
+    const dx = Math.sin(t * 0.05) * 8;
+    const dy = Math.cos(t * 0.037) * 6;
+    ctx.drawImage(bgLayer, -16 + dx, -16 + dy, w + 32, h + 32);
 
     shakeT = Math.max(0, shakeT - dt);
 
-    // Изометрический слой мира.
+    // Изометрический слой мира: чаша из слоя + динамика из scene.
     const view = viewFor(w, h);
     ctx.save();
     if (shakeT > 0) {
       const power = 6 * (shakeT / 0.3);
       ctx.translate((Math.random() - 0.5) * 2 * power, (Math.random() - 0.5) * 2 * power);
     }
-    drawScene(ctx, view, game, fx, now / 1000, P);
+    ctx.drawImage(dishLayer, 0, 0, w, h);
+    drawScene(ctx, view, game, fx, t, P);
     ctx.restore(); // конец тряски
 
     // UI-слой и оверлеи (зоны — из layout, не меняются).

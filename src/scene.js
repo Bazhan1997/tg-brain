@@ -63,7 +63,20 @@ function ellipsePath(ctx, view, cx, cy, r) {
   ctx.ellipse(cx, cy, r * SQRT2 * view.isoX, r * SQRT2 * view.isoY, 0, 0, Math.PI * 2);
 }
 
-function drawDish(ctx, view, P) {
+// Glow-бюджет: shadowBlur точечно, кап GLOW_CAP вызовов за кадр (перф-пас).
+const GLOW_CAP = 12;
+let glowBudget = 0;
+function glowOn(ctx, color, blur) {
+  if (glowBudget <= 0) return;
+  glowBudget--;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = blur;
+}
+function glowOff(ctx) {
+  ctx.shadowBlur = 0;
+}
+
+export function drawDish(ctx, view, P) {
   const { cx, cy, scale } = view;
   const rim = scale * 0.10; // высота выдающегося борта
   const e = arenaEllipse(view);
@@ -81,11 +94,14 @@ function drawDish(ctx, view, P) {
   g.addColorStop(1, "rgba(255,255,255,0.01)");
   ctx.fillStyle = g;
   ctx.fill();
-  // Неоновая кромка.
+  // Неоновая кромка (одноразовая растеризация в слое — shadowBlur не в кадре).
   ctx.strokeStyle = P.glowA;
   ctx.globalAlpha = 0.55;
   ctx.lineWidth = 2;
+  ctx.shadowColor = P.glowA;
+  ctx.shadowBlur = 10;
   ctx.stroke();
+  ctx.shadowBlur = 0;
   ctx.globalAlpha = 1;
 }
 
@@ -126,10 +142,14 @@ function drawPedestal(ctx, view, game, tNow, P) {
   ctx.strokeStyle = P.glowA;
   ctx.globalAlpha = 0.5;
   ctx.lineWidth = 1.5;
+  glowOn(ctx, P.glowA, 8);
   ctx.stroke();
+  glowOff(ctx);
   ctx.globalAlpha = 1;
-  // 🧠 на постаменте.
+  // 🧠 на постаменте: гало через glow-бюджет.
+  glowOn(ctx, P.glowA, 14);
   drawEmoji(ctx, THEME.brain, cx, cy - pedH * 0.6, scale * 0.2);
+  glowOff(ctx);
 }
 
 function drawDrone(ctx, view, game, P) {
@@ -178,13 +198,16 @@ function drawParticles(ctx, view, fx, P) {
       const b = project(view, p.x2 ?? 0, p.y2 ?? 0, 0);
       const mx = (a.sx + b.sx) / 2;
       const my = (a.sy + b.sy) / 2 - view.scale * 0.12;
-      ctx.strokeStyle = hueColor(P, p.hue);
+      const hue = hueColor(P, p.hue);
+      ctx.strokeStyle = hue;
       ctx.globalAlpha = alpha * 0.35;
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(a.sx, a.sy);
       ctx.quadraticCurveTo(mx, my, b.sx, b.sy);
+      glowOn(ctx, hue, 10);
       ctx.stroke();
+      glowOff(ctx);
       ctx.globalAlpha = alpha;
       ctx.lineWidth = 1.5;
       ctx.stroke();
@@ -196,7 +219,9 @@ function drawParticles(ctx, view, fx, P) {
       ctx.strokeStyle = hueColor(P, p.hue);
       ctx.globalAlpha = alpha * 0.8;
       ctx.lineWidth = 2;
+      glowOn(ctx, hueColor(P, p.hue), 8);
       ctx.stroke();
+      glowOff(ctx);
       ctx.globalAlpha = 1;
     } else if (p.kind === "float") {
       const s = project(view, p.x, p.y, p.z * view.scale * 0.5);
@@ -221,7 +246,7 @@ function drawParticles(ctx, view, fx, P) {
 }
 
 export function drawScene(ctx, view, game, fx, tNow, P) {
-  drawDish(ctx, view, P);
+  glowBudget = GLOW_CAP;
   drawFireRadius(ctx, view, game, P);
   drawPedestal(ctx, view, game, tNow, P);
   drawDrone(ctx, view, game, P);
