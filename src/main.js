@@ -3,6 +3,7 @@
 
 import { THEME } from "./theme.js";
 import { createRenderer } from "./render.js";
+import { createFx, applyEvents } from "./fx.js";
 import { layoutFor, hitZone } from "./input.js";
 import { createGame, tick, buyStat, chooseDraft, snapshot } from "./game.js";
 import { SAVE_KEY, BEST_KEY, encodeSave, decodeSave, encodeBest, decodeBest } from "./save.js";
@@ -39,7 +40,8 @@ if (!game) game = createGame({});
 let paused = false;
 let speed = 1;
 let layout = null;
-let pendingFx = [];
+const fx = createFx();
+let seenMobIds = new Set(); // diff ids для порталов спавна
 
 function resize() {
   const dpr = window.devicePixelRatio || 1;
@@ -67,14 +69,13 @@ function finishRun() {
   hapticNotify("error");
 }
 
-// --- События тика → fx + хаптика. ---
+// --- События тика → хаптика. ---
 function handleEvents(events) {
   for (const ev of events) {
     if (ev.type === "coreHit") hapticImpact("heavy");
     else if (ev.type === "bossKill") hapticNotify("success");
     else if (ev.type === "gameOver") finishRun();
   }
-  pendingFx.push(...events);
 }
 
 // --- rAF-цикл. ---
@@ -83,10 +84,22 @@ function frame(now) {
   const rawDt = Math.min((now - last) / 1000, 0.1);
   last = now;
   if (!paused && game.phase === "wave") {
-    handleEvents(tick(game, rawDt * speed));
+    const events = tick(game, rawDt * speed);
+    handleEvents(events);
+    for (const ev of events) {
+      if (ev.type === "coreHit") renderer.shake();
+    }
+    applyEvents(fx, events, game);
+    // Порталы спавна: каждый новый id моба — кольцо-портал на обоге.
+    const seen = new Set();
+    for (const m of game.mobs) {
+      if (!seenMobIds.has(m.id)) fx.emit("ring", m.x, m.y, { hue: "accent" });
+      seen.add(m.id);
+    }
+    seenMobIds = seen;
   }
-  renderer.draw(game, layout, pendingFx, { paused, speed, best });
-  pendingFx = [];
+  fx.update(rawDt);
+  renderer.draw(game, layout, fx, { paused, speed, best });
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -164,7 +177,8 @@ function handleZone(zone) {
   if (game.phase === "over") {
     if (zone === "restart") {
       game = createGame({});
-      pendingFx = [];
+      fx.clear();
+      seenMobIds = new Set();
       paused = false;
     } else if (zone === "share") {
       share();

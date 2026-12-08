@@ -5,7 +5,6 @@ import { THEME } from "./theme.js";
 import { statValue, upgradePrice } from "./economy.js";
 import { CELLS_MAX } from "./game.js";
 import { viewFor } from "./iso.js";
-import { createFx, applyEvents } from "./fx.js";
 import { drawScene } from "./scene.js";
 
 const DEFAULT_PALETTE = {
@@ -72,9 +71,7 @@ export function createRenderer(canvas, themeParams) {
   const ctx = canvas.getContext("2d");
   const P = paletteFromThemeParams(themeParams);
 
-  // Частицы мира (beam/spark/burst/ring/float) — система из fx.js;
-  // события тика маппятся в частицы через applyEvents. Тряска — за оркестратором.
-  const fxSys = createFx();
+  // Тряска экрана — за оркестратором (вызывается из main на coreHit).
   let shakeT = 0; // остаток времени тряски
   let lastDraw = performance.now();
 
@@ -82,7 +79,7 @@ export function createRenderer(canvas, themeParams) {
   let viewW = 0;
   let viewH = 0;
 
-  function draw(game, layout, events = [], ui = {}) {
+  function draw(game, layout, fx, ui = {}) {
     const now = performance.now();
     const dt = Math.min((now - lastDraw) / 1000, 0.1);
     lastDraw = now;
@@ -98,12 +95,6 @@ export function createRenderer(canvas, themeParams) {
     ctx.fillStyle = P.bg;
     ctx.fillRect(0, 0, w, h);
 
-    // События тика → частицы; тряска — на прорыв к ядру.
-    for (const ev of events) {
-      if (ev.type === "coreHit") shakeT = 0.3;
-    }
-    applyEvents(fxSys, events, game);
-    fxSys.update(dt);
     shakeT = Math.max(0, shakeT - dt);
 
     // Изометрический слой мира.
@@ -113,7 +104,7 @@ export function createRenderer(canvas, themeParams) {
       const power = 6 * (shakeT / 0.3);
       ctx.translate((Math.random() - 0.5) * 2 * power, (Math.random() - 0.5) * 2 * power);
     }
-    drawScene(ctx, view, game, fxSys, now / 1000, P);
+    drawScene(ctx, view, game, fx, now / 1000, P);
     ctx.restore(); // конец тряски
 
     drawTopHud(game, w);
@@ -342,6 +333,9 @@ export function createRenderer(canvas, themeParams) {
   return {
     draw,
     drawControlButtons,
+    shake() {
+      shakeT = 0.3;
+    },
     palette: P,
   };
 }
