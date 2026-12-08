@@ -34,12 +34,13 @@ function emojiSprite(emoji, phys) {
   return s;
 }
 
-// Эмодзи в мировых CSS-координатах (x, y — центр глифа), px — кегль в CSS-px.
-function drawEmoji(ctx, emoji, x, y, px) {
+// Эмодзи в мировых CSS-координатах (x, y — центр глифа), px — кегль в CSS-px;
+// scaleMul — масштаб отрисовки кэшированного спрайта (дыхание и т.п.).
+function drawEmoji(ctx, emoji, x, y, px, scaleMul = 1) {
   const dpr = ctx.getTransform().a || 1;
   const s = emojiSprite(emoji, Math.max(8, Math.round(px * dpr)));
-  const w = s.canvas.width / dpr;
-  const h = s.canvas.height / dpr;
+  const w = (s.canvas.width / dpr) * scaleMul;
+  const h = (s.canvas.height / dpr) * scaleMul;
   ctx.drawImage(s.canvas, x - w / 2, y - h / 2, w, h);
 }
 
@@ -105,15 +106,17 @@ export function drawDish(ctx, view, P) {
   ctx.globalAlpha = 1;
 }
 
-function drawFireRadius(ctx, view, game, P) {
+function drawFireRadius(ctx, view, game, tNow, P) {
   const fireR = statValue("radius", game.stats.radius);
   ellipsePath(ctx, view, view.cx, view.cy, fireR);
   ctx.strokeStyle = P.accent;
-  ctx.globalAlpha = 0.25;
+  ctx.globalAlpha = 0.18 + 0.07 * Math.sin(tNow * 2);
   ctx.setLineDash([4, 6]);
+  ctx.lineDashOffset = -tNow * 12; // «маршевые» пунктиры: радиус живёт
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.setLineDash([]);
+  ctx.lineDashOffset = 0;
   ctx.globalAlpha = 1;
 }
 
@@ -146,9 +149,10 @@ function drawPedestal(ctx, view, game, tNow, P) {
   ctx.stroke();
   glowOff(ctx);
   ctx.globalAlpha = 1;
-  // 🧠 на постаменте: гало через glow-бюджет.
+  // 🧠 на постаменте: гало через glow-бюджет; «дыхание» масштабом спрайта.
   glowOn(ctx, P.glowA, 14);
-  drawEmoji(ctx, THEME.brain, cx, cy - pedH * 0.6, scale * 0.2);
+  const breathe = 1 + 0.05 * Math.sin(tNow * 2.4);
+  drawEmoji(ctx, THEME.brain, cx, cy - pedH * 0.6, scale * 0.2, breathe);
   glowOff(ctx);
 }
 
@@ -178,16 +182,26 @@ function drawMob(ctx, view, m, tNow, P) {
   ctx.fill();
   // Эмодзи с подъёмом по bob.
   drawEmoji(ctx, THEME.mobs[m.type].emoji, ground.sx, ground.sy - size * 0.5 - bob, size);
-  // HP-бар.
+  // HP-бар: скруглённый трек + цветное заполнение.
   const bw = size * 1.2;
-  const bh = 3;
+  const bh = 4;
   const bx = ground.sx - bw / 2;
   const by = ground.sy - size * 1.15 - bob;
   const frac = Math.max(0, Math.min(1, m.hp / m.maxHp));
-  ctx.fillStyle = "rgba(255,255,255,0.18)";
-  ctx.fillRect(bx, by, bw, bh);
-  ctx.fillStyle = frac > 0.5 ? P.success : frac > 0.25 ? P.gold : P.danger;
-  ctx.fillRect(bx, by, bw * frac, bh);
+  ctx.beginPath();
+  ctx.roundRect(bx - 1, by - 1, bw + 2, bh + 2, 3);
+  ctx.fillStyle = "rgba(0,0,0,0.45)";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.roundRect(bx, by, bw, bh, 2);
+  ctx.fillStyle = "rgba(255,255,255,0.12)";
+  ctx.fill();
+  if (frac > 0) {
+    ctx.beginPath();
+    ctx.roundRect(bx, by, Math.max(2, bw * frac), bh, 2);
+    ctx.fillStyle = frac > 0.5 ? P.success : frac > 0.25 ? P.gold : P.danger;
+    ctx.fill();
+  }
 }
 
 function drawParticles(ctx, view, fx, P) {
@@ -211,6 +225,12 @@ function drawParticles(ctx, view, fx, P) {
       ctx.globalAlpha = alpha;
       ctx.lineWidth = 1.5;
       ctx.stroke();
+      // Вспышка в точке попадания.
+      ctx.beginPath();
+      ctx.arc(b.sx, b.sy, 2 + 3 * alpha, 0, Math.PI * 2);
+      ctx.fillStyle = hue;
+      ctx.globalAlpha = alpha * 0.7;
+      ctx.fill();
       ctx.globalAlpha = 1;
     } else if (p.kind === "ring") {
       const s = project(view, p.x, p.y, 0);
@@ -247,7 +267,7 @@ function drawParticles(ctx, view, fx, P) {
 
 export function drawScene(ctx, view, game, fx, tNow, P) {
   glowBudget = GLOW_CAP;
-  drawFireRadius(ctx, view, game, P);
+  drawFireRadius(ctx, view, game, tNow, P);
   drawPedestal(ctx, view, game, tNow, P);
   drawDrone(ctx, view, game, P);
   // Мобы: сортировка по глубине — задние рисуются первыми.

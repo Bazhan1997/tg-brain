@@ -80,26 +80,42 @@ function handleEvents(events) {
 
 // --- rAF-цикл. ---
 let last = performance.now();
+let lastWave = game.wave;
+let bannerAge = -10; // возраст баннера «Волна N», сек
 function frame(now) {
   const rawDt = Math.min((now - last) / 1000, 0.1);
   last = now;
   if (!paused && game.phase === "wave") {
+    if (game.wave !== lastWave) {
+      lastWave = game.wave;
+      bannerAge = 0;
+    }
+    bannerAge += rawDt;
     const events = tick(game, rawDt * speed);
     handleEvents(events);
     for (const ev of events) {
       if (ev.type === "coreHit") renderer.shake();
     }
     applyEvents(fx, events, game);
-    // Порталы спавна: каждый новый id моба — кольцо-портал на обоге.
+    // Порталы спавна: каждый новый id моба — кольцо-портал на обоге;
+    // босс входит с золотым кольцом и вспышкой.
     const seen = new Set();
     for (const m of game.mobs) {
-      if (!seenMobIds.has(m.id)) fx.emit("ring", m.x, m.y, { hue: "accent" });
+      if (!seenMobIds.has(m.id)) {
+        if (m.type === "boss") {
+          fx.emit("ring", m.x, m.y, { hue: "gold", grow: 0.35, r: 0.04 });
+          for (let i = 0; i < 6; i++) fx.emit("burst", m.x, m.y);
+        } else {
+          fx.emit("ring", m.x, m.y, { hue: "accent", grow: 0.2, r: 0.03 });
+          for (let i = 0; i < 3; i++) fx.emit("spark", m.x, m.y);
+        }
+      }
       seen.add(m.id);
     }
     seenMobIds = seen;
   }
   fx.update(rawDt);
-  renderer.draw(game, layout, fx, { paused, speed, best });
+  renderer.draw(game, layout, fx, { paused, speed, best, bannerAge });
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -179,6 +195,8 @@ function handleZone(zone) {
       game = createGame({});
       fx.clear();
       seenMobIds = new Set();
+      lastWave = game.wave;
+      bannerAge = 0; // баннер «Волна 1» сразу на рестарте
       paused = false;
     } else if (zone === "share") {
       share();

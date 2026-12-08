@@ -54,7 +54,7 @@ export function createFx() {
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.z += p.vz * dt;
-        if (p.kind === "ring") p.r += 1.2 * dt;
+        if (p.kind === "ring") p.r += (p.grow ?? 1.2) * dt;
         if (p.kind === "float") p.z += 0.4 * dt;
         alive.push(p);
       }
