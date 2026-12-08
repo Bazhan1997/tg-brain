@@ -4,6 +4,7 @@
 
 import { viewFor } from "./iso.js";
 import { paletteFor } from "./theme.js";
+import { CELLS_MAX } from "./game.js";
 import { drawScene, drawDish } from "./scene.js";
 import { drawHud, drawDraft, drawGameOver, drawPause } from "./hud.js";
 
@@ -175,10 +176,24 @@ export function createRenderer(canvas, themeParams) {
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
     }
+    // Постоянная тревожная виньетка, пока клетки на исходе.
+    const cellFrac = game.cells / CELLS_MAX;
+    if (cellFrac < 0.3 && game.phase === "wave") {
+      const escalate = 0.3 + 0.7 * (1 - cellFrac / 0.3);
+      const a = (0.08 + 0.06 * Math.sin(t * 5)) * escalate;
+      const g = ctx.createRadialGradient(
+        w / 2, h / 2, Math.min(w, h) * 0.35,
+        w / 2, h / 2, Math.max(w, h) * 0.75
+      );
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(1, "rgba(255,60,80," + a.toFixed(3) + ")");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
 
     // UI-слой и оверлеи (зоны — из layout, не меняются).
     drawHud(ctx, view, game, layout, ui, P);
-    if (game.phase === "draft") drawDraft(ctx, view, game, layout, P);
+    if (game.phase === "draft") drawDraft(ctx, view, game, layout, P, ui);
     if (game.phase === "over") drawGameOver(ctx, view, game, layout, ui, P);
     if (ui.paused) drawPause(ctx, view, P);
   }
