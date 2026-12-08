@@ -4,9 +4,9 @@
 // читаем (баг 2026-12-08: светлая тема красила игру в белый).
 // Арт-данные мозга — из ../../src/shapes.js (общие с «Обороной мозга»).
 
-import { BRAIN_OUTLINE, BRAIN_FOLDS, withAlpha } from "../../src/shapes.js?v=1";
-import { WORLD, PICKUP_R } from "./world.js?v=1";
-import { POWERUPS } from "./powerups.js?v=1";
+import { BRAIN_OUTLINE, BRAIN_FOLDS, withAlpha } from "../../src/shapes.js?v=2";
+import { WORLD, PICKUP_R } from "./world.js?v=2";
+import { POWERUPS } from "./powerups.js?v=2";
 
 const DARK = "#10152a";
 const DEFAULT_SKIN = { main: "#f472b6", glow: "#ec4899", fold: "#a855f7" };
