@@ -1,2 +1,179 @@
-// Стаб каркаса: будет заменён реальной обвязкой в Task 9.
-console.log("bequite-brain scaffold ok");
+// Обвязка браузера: Telegram WebApp, canvas, rAF-цикл, ввод, сейв, шеринг.
+// Игровая логика — в game.js/combat.js/...; здесь только браузерные API.
+
+import { THEME } from "./theme.js";
+import { createRenderer } from "./render.js";
+import { layoutFor, hitZone } from "./input.js";
+import { createGame, tick, buyStat, chooseDraft, snapshot } from "./game.js";
+import { SAVE_KEY, BEST_KEY, encodeSave, decodeSave, encodeBest, decodeBest } from "./save.js";
+
+const tg = window.Telegram?.WebApp;
+tg?.ready();
+tg?.expand();
+
+const canvas = document.getElementById("game");
+const renderer = createRenderer(canvas, tg?.themeParams);
+
+// --- Хэптик-гарды: HapticFeedback может отсутствовать. ---
+function hapticImpact(style) {
+  try {
+    tg?.HapticFeedback?.impactOccurred(style);
+  } catch {}
+}
+function hapticNotify(type) {
+  try {
+    tg?.HapticFeedback?.notificationOccurred(type);
+  } catch {}
+}
+
+// --- Состояние. ---
+let game = null;
+let best = 0;
+try {
+  best = decodeBest(localStorage.getItem(BEST_KEY)) ?? 0;
+  const saved = decodeSave(localStorage.getItem(SAVE_KEY));
+  if (saved) game = createGame({ save: saved });
+} catch {}
+if (!game) game = createGame({});
+
+let paused = false;
+let speed = 1;
+let layout = null;
+let pendingFx = [];
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth || window.innerWidth;
+  const h = canvas.clientHeight || window.innerHeight;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  layout = layoutFor(w, h);
+}
+window.addEventListener("resize", resize);
+resize();
+
+// --- Сейв и рекорд. ---
+function saveGame() {
+  try {
+    localStorage.setItem(SAVE_KEY, encodeSave(snapshot(game)));
+  } catch {}
+}
+function finishRun() {
+  try {
+    best = Math.max(best, decodeBest(localStorage.getItem(BEST_KEY)) ?? 0, game.wave);
+    localStorage.setItem(BEST_KEY, encodeBest(best));
+    localStorage.removeItem(SAVE_KEY);
+  } catch {}
+  hapticNotify("error");
+}
+
+// --- События тика → fx + хаптика. ---
+function handleEvents(events) {
+  for (const ev of events) {
+    if (ev.type === "coreHit") hapticImpact("heavy");
+    else if (ev.type === "bossKill") hapticNotify("success");
+    else if (ev.type === "gameOver") finishRun();
+  }
+  pendingFx.push(...events);
+}
+
+// --- rAF-цикл. ---
+let last = performance.now();
+function frame(now) {
+  const rawDt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  if (!paused && game.phase === "wave") {
+    handleEvents(tick(game, rawDt * speed));
+  }
+  renderer.draw(game, layout, pendingFx, { paused, speed, best });
+  pendingFx = [];
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// --- Автопауза при потере фокуса (плюс сейв). ---
+function autoPause() {
+  if (!paused && game.phase === "wave") {
+    paused = true;
+    saveGame();
+  }
+}
+window.addEventListener("blur", autoPause);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) autoPause();
+});
+
+// --- Шеринг. ---
+function share() {
+  const url =
+    "https://t.me/share/url?url=" +
+    encodeURIComponent(location.href) +
+    "&text=" +
+    encodeURIComponent(THEME.shareText(game.wave));
+  if (tg?.openTelegramLink) {
+    try {
+      tg.openTelegramLink(url);
+      return;
+    } catch {}
+  }
+  location.href = url;
+}
+
+// --- Ввод: тап/клик → зона → действие. ---
+function handleZone(zone) {
+  if (zone === null) {
+    if (paused) paused = false;
+    return;
+  }
+  if (zone === "pause") {
+    // Пауза осмысленна только в бою: в драфте время и так не течёт.
+    if (game.phase !== "wave") return;
+    if (paused) {
+      paused = false;
+    } else {
+      paused = true;
+      saveGame();
+    }
+    return;
+  }
+  if (zone === "speed") {
+    speed = speed === 1 ? 2 : 1;
+    return;
+  }
+  if (zone.startsWith("stat:")) {
+    if (buyStat(game, zone.slice(5))) hapticImpact("light");
+    return;
+  }
+  if (game.phase === "draft") {
+    if (zone.startsWith("draft:")) {
+      const offer = game.draftOffers[Number(zone.slice(6))];
+      if (offer && chooseDraft(game, offer)) {
+        saveGame();
+        hapticImpact("light");
+      }
+    } else if (zone === "skip") {
+      // Пустой пул перков — кнопка становится «+50⚡».
+      const choice = game.draftOffers.length > 0 ? "skip" : "gold";
+      if (chooseDraft(game, choice)) {
+        saveGame();
+        hapticImpact("light");
+      }
+    }
+    return;
+  }
+  if (game.phase === "over") {
+    if (zone === "restart") {
+      game = createGame({});
+      pendingFx = [];
+      paused = false;
+    } else if (zone === "share") {
+      share();
+    }
+  }
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const zone = hitZone(layout, e.clientX - rect.left, e.clientY - rect.top);
+  handleZone(zone);
+});
