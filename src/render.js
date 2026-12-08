@@ -292,16 +292,34 @@ export function createRenderer(canvas, themeParams) {
       ctx.textAlign = "left";
       ctx.font = "600 12px system-ui, sans-serif";
       ctx.fillStyle = P.text;
-      ctx.fillText(meta.emoji + " " + meta.name, s.x + 8, s.y + 16);
-      // Строка 2: уровень слева, цена справа.
-      ctx.font = "600 11px system-ui, sans-serif";
+      ctx.fillText(meta.emoji + " " + meta.name, s.x + 8, s.y + 13);
+      // Строка 2: пояснение слева, текущее значение справа.
+      ctx.font = "400 9px system-ui, sans-serif";
       ctx.fillStyle = P.hint;
-      ctx.fillText("ур. " + level, s.x + 8, s.y + 38);
+      ctx.fillText(meta.desc, s.x + 8, s.y + 28);
       ctx.textAlign = "right";
+      ctx.font = "600 9px system-ui, sans-serif";
+      ctx.fillStyle = P.text;
+      ctx.fillText(statReadout(s.id, level), s.x + s.w - 8, s.y + 28);
+      // Строка 3: уровень слева, цена справа.
+      ctx.textAlign = "left";
+      ctx.font = "600 10px system-ui, sans-serif";
+      ctx.fillStyle = P.hint;
+      ctx.fillText("ур. " + level, s.x + 8, s.y + 44);
+      ctx.textAlign = "right";
+      ctx.font = "600 11px system-ui, sans-serif";
       ctx.fillStyle = affordable ? P.gold : P.danger;
-      ctx.fillText("⚡" + price, s.x + s.w - 8, s.y + 38);
+      ctx.fillText("⚡" + price, s.x + s.w - 8, s.y + 44);
       ctx.globalAlpha = 1;
     }
+  }
+
+  // Текущее значение стата человеческим языком: урон / выстрелы в секунду / радиус.
+  function statReadout(id, level) {
+    const v = statValue(id, level);
+    if (id === "focus") return v.toFixed(2).replace(/0$/, "") + "/с";
+    if (id === "radius") return v.toFixed(2);
+    return String(Math.round(v));
   }
 
   function drawDraftOverlay(game, layout) {

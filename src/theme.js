@@ -15,8 +15,8 @@ export const THEME = {
   },
   stats: {
     clarity: { emoji: "⚔️", name: "Ясность", desc: "урон выстрела" },
-    focus: { emoji: "⏱️", name: "Фокус", desc: "скорострельность" },
-    radius: { emoji: "🎯", name: "Радиус", desc: "дальность автоогня" },
+    focus: { emoji: "⏱️", name: "Фокус", desc: "темп стрельбы" },
+    radius: { emoji: "🎯", name: "Радиус", desc: "радиус атаки" },
   },
   perks: {
     chain: { emoji: "⚡", name: "Цепная молния", desc: "выстрел прыгает на +2 цели (60% урона)" },
