@@ -89,6 +89,12 @@ export function drawDish(ctx, view, P) {
   ctx.closePath();
   ctx.fillStyle = P.panel;
   ctx.fill();
+  // Бликовая кромка борта спереди: объём.
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + rim, e.rx, e.ry, 0, 0.08 * Math.PI, 0.92 * Math.PI);
+  ctx.strokeStyle = "rgba(255,255,255,0.10)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   // Пол арены.
   ellipsePath(ctx, view, cx, cy, 1);
   const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, e.rx);
@@ -156,12 +162,17 @@ function drawPedestal(ctx, view, game, tNow, P) {
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.globalAlpha = 1;
-  // Цилиндр-постамент.
+  // Цилиндр-постамент: тело + вертикальная затенка для объёма.
   ctx.beginPath();
   ctx.ellipse(cx, cy + pedH, pedR * SQRT2 * view.isoX, pedR * SQRT2 * view.isoY, 0, 0, Math.PI);
   ctx.ellipse(cx, cy, pedR * SQRT2 * view.isoX, pedR * SQRT2 * view.isoY, 0, Math.PI, 0, true);
   ctx.closePath();
   ctx.fillStyle = P.panel;
+  ctx.fill();
+  const sg = ctx.createLinearGradient(0, cy - pedR * 0.2, 0, cy + pedH + pedR * 0.2);
+  sg.addColorStop(0, "rgba(255,255,255,0.10)");
+  sg.addColorStop(1, "rgba(0,0,0,0.38)");
+  ctx.fillStyle = sg;
   ctx.fill();
   ellipsePath(ctx, view, cx, cy, pedR);
   ctx.fillStyle = "rgba(255,255,255,0.08)";
@@ -263,6 +274,11 @@ function drawParticles(ctx, view, fx, P) {
       glowOn(ctx, hue, 10);
       ctx.stroke();
       glowOff(ctx);
+      // Тонкая жила: градиент от белого у мозга к цвету цели.
+      const grad = ctx.createLinearGradient(a.sx, a.sy, b.sx, b.sy);
+      grad.addColorStop(0, "rgba(255,255,255,0.95)");
+      grad.addColorStop(1, hue);
+      ctx.strokeStyle = grad;
       ctx.globalAlpha = alpha;
       ctx.lineWidth = 1.5;
       ctx.stroke();
@@ -289,7 +305,7 @@ function drawParticles(ctx, view, fx, P) {
       ctx.font = "600 12px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = P.gold;
+      ctx.fillStyle = p.hue ? hueColor(P, p.hue) : P.gold;
       ctx.globalAlpha = alpha;
       ctx.fillText(p.text, s.sx, s.sy);
       ctx.globalAlpha = 1;

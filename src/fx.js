@@ -73,7 +73,8 @@ export function applyEvents(fx, events, game) {
   for (const ev of events) {
     if (ev.type === "hit") {
       fx.emit("beam", 0, 0, { x2: ev.x, y2: ev.y, hue: ev.crit ? "gold" : "accent" });
-      for (let i = 0; i < 4; i++) fx.emit("spark", ev.x, ev.y);
+      const n = ev.crit ? 7 : 4; // крит: плотнее искры
+      for (let i = 0; i < n; i++) fx.emit("spark", ev.x, ev.y);
     } else if (ev.type === "kill") {
       fx.emit("ring", ev.x, ev.y, { hue: "accent", grow: 0.35, r: 0.02 });
       for (let i = 0; i < 6; i++) fx.emit("burst", ev.x, ev.y);
@@ -81,6 +82,7 @@ export function applyEvents(fx, events, game) {
       fx.emit("float", ev.x, ev.y, { text: "+" + Math.round(gold) + "⚡" });
     } else if (ev.type === "coreHit") {
       fx.emit("ring", 0, 0, { hue: "danger" });
+      fx.emit("float", 0, -0.18, { text: "-" + ev.dmg + "❤", hue: "danger" });
     } else if (ev.type === "bossKill") {
       fx.emit("ring", ev.x, ev.y, { hue: "gold" });
       for (let i = 0; i < 10; i++) fx.emit("burst", ev.x, ev.y);
