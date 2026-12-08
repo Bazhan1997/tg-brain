@@ -103,6 +103,11 @@ export function createRenderer(canvas, themeParams) {
   const ctx = canvas.getContext("2d");
   const P = paletteFor(themeParams);
 
+  // Уважение к prefers-reduced-motion: без дрейфа, тряски и интро-полёта.
+  const reducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   // Фоновые искры: детерминированные зерна, медленно всплывающие вверх.
   const sparkRnd = mulberry(99);
   const sparks = [];
@@ -164,8 +169,8 @@ export function createRenderer(canvas, themeParams) {
 
     // Фон с медленным дрейфом (параллакс-иллюзия).
     const t = now / 1000;
-    const dx = Math.sin(t * 0.05) * 8;
-    const dy = Math.cos(t * 0.037) * 6;
+    const dx = reducedMotion ? 0 : Math.sin(t * 0.05) * 8;
+    const dy = reducedMotion ? 0 : Math.cos(t * 0.037) * 6;
     ctx.drawImage(bgLayer, -16 + dx, -16 + dy, w + 32, h + 32);
 
     // Живые искры-синапсы: всплывают и мерцают (без аллокаций в кадре).
@@ -186,12 +191,12 @@ export function createRenderer(canvas, themeParams) {
     // Изометрический слой мира: чаша из слоя + динамика из scene.
     const view = viewFor(w, h);
     ctx.save();
-    if (shakeT > 0) {
+    if (shakeT > 0 && !reducedMotion) {
       const power = 6 * (shakeT / 0.3);
       ctx.translate((Math.random() - 0.5) * 2 * power, (Math.random() - 0.5) * 2 * power);
     }
     // Интро: арена «взлетает» — масштаб и проявление за 0.7с.
-    const introK = Math.min(1, (now - startAt) / 700);
+    const introK = reducedMotion ? 1 : Math.min(1, (now - startAt) / 700);
     if (introK < 1) {
       const ease = 1 - Math.pow(1 - introK, 3);
       const s = 0.88 + 0.12 * ease;
