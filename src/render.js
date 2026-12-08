@@ -7,6 +7,7 @@ import { paletteFor } from "./theme.js";
 import { CELLS_MAX } from "./game.js";
 import { drawScene, drawDish } from "./scene.js";
 import { drawHud, drawDraft, drawGameOver, drawPause } from "./hud.js";
+import { BIOMES, biomeIndexFor, resolveBiome, blendBiomes } from "./biomes.js";
 
 // #rrggbb → rgba с альфой; не-hex — безопасный белый.
 function hexA(hex, a) {
@@ -129,12 +130,20 @@ export function createRenderer(canvas, themeParams) {
   let lastDraw = performance.now();
   const startAt = performance.now(); // интро-полёт арены при загрузке
 
-  // Статичные слои: перерисовываются только на resize.
+  // Статичные слои: фон — только на resize; чаша — на resize И смену биома
+  // (кроссфейд квантуется в 20 шагов, после фейда слой снова «замораживается»).
   let bgLayer = null;
-  let dishLayer = null;
-  let layerKey = "";
+  let bgKey = "";
+  let dishCanvas = null;
+  let dishCtx = null;
+  let dishSizeKey = "";
+  let dishBiomeKey = "";
+  // Кроссфейд биомов: волна сменилась → 2 секунды смешивания тона.
+  let lastWaveSeen = -1;
+  let prevIdx = 0;
+  let fadeStart = -10;
 
-  function rebuildLayers(w, h, dpr) {
+  function rebuildBg(w, h, dpr) {
     const pad = 16;
     bgLayer = document.createElement("canvas");
     bgLayer.width = Math.max(1, Math.round((w + pad * 2) * dpr));
@@ -142,13 +151,20 @@ export function createRenderer(canvas, themeParams) {
     const bx = bgLayer.getContext("2d");
     bx.setTransform(dpr, 0, 0, dpr, 0, 0);
     paintBackground(bx, w + pad * 2, h + pad * 2, P);
+  }
 
-    dishLayer = document.createElement("canvas");
-    dishLayer.width = Math.max(1, Math.round(w * dpr));
-    dishLayer.height = Math.max(1, Math.round(h * dpr));
-    const dx = dishLayer.getContext("2d");
-    dx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawDish(dx, viewFor(w, h), P);
+  function paintDish(w, h, dpr, colors) {
+    const sizeKey = w + "x" + h + "x" + dpr;
+    if (!dishCanvas || dishSizeKey !== sizeKey) {
+      dishCanvas = document.createElement("canvas");
+      dishCanvas.width = Math.max(1, Math.round(w * dpr));
+      dishCanvas.height = Math.max(1, Math.round(h * dpr));
+      dishCtx = dishCanvas.getContext("2d");
+      dishSizeKey = sizeKey;
+    }
+    dishCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    dishCtx.clearRect(0, 0, w, h);
+    drawDish(dishCtx, viewFor(w, h), P, colors);
   }
 
   function draw(game, layout, fx, ui = {}) {
@@ -160,15 +176,34 @@ export function createRenderer(canvas, themeParams) {
     const w = canvas.width / dpr;
     const h = canvas.height / dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const t = now / 1000;
 
     const key = w + "x" + h + "x" + dpr;
-    if (key !== layerKey) {
-      layerKey = key;
-      rebuildLayers(w, h, dpr);
+    if (key !== bgKey) {
+      bgKey = key;
+      rebuildBg(w, h, dpr);
+    }
+
+    // Биомы: цикл каждые 5 волн; смена волны запускает 2-секундный кроссфейд.
+    const idx = biomeIndexFor(game.wave);
+    if (game.wave !== lastWaveSeen) {
+      if (lastWaveSeen >= 0) {
+        prevIdx = biomeIndexFor(lastWaveSeen);
+        fadeStart = t;
+      }
+      lastWaveSeen = game.wave;
+    }
+    const fadeK = Math.min(1, (t - fadeStart) / 2);
+    const cur = resolveBiome(BIOMES[idx], P);
+    const colors =
+      fadeK >= 1 ? cur : blendBiomes(resolveBiome(BIOMES[prevIdx], P), cur, fadeK);
+    const biomeKey = idx + ":" + (fadeK >= 1 ? "done" : Math.round(fadeK * 20));
+    if (!dishCanvas || dishSizeKey !== key || biomeKey !== dishBiomeKey) {
+      dishBiomeKey = biomeKey;
+      paintDish(w, h, dpr, colors);
     }
 
     // Фон с медленным дрейфом (параллакс-иллюзия).
-    const t = now / 1000;
     const dx = reducedMotion ? 0 : Math.sin(t * 0.05) * 8;
     const dy = reducedMotion ? 0 : Math.cos(t * 0.037) * 6;
     ctx.drawImage(bgLayer, -16 + dx, -16 + dy, w + 32, h + 32);
@@ -205,8 +240,8 @@ export function createRenderer(canvas, themeParams) {
       ctx.translate(-view.cx, -view.cy);
       ctx.globalAlpha = ease;
     }
-    ctx.drawImage(dishLayer, 0, 0, w, h);
-    drawScene(ctx, view, game, fx, t, P);
+    ctx.drawImage(dishCanvas, 0, 0, w, h);
+    drawScene(ctx, view, game, fx, t, P, colors);
     ctx.globalAlpha = 1;
     ctx.restore(); // конец тряски
 

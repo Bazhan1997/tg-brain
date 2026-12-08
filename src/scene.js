@@ -12,6 +12,7 @@ import {
   samplePolyline,
   roundedPolyVertices,
   spikyVertices,
+  spokeFlow,
   BRAIN_OUTLINE,
   BRAIN_FOLDS,
   MOB_SHAPES,
@@ -82,7 +83,7 @@ function tracePoly(ctx, v) {
   ctx.closePath();
 }
 
-export function drawDish(ctx, view, P) {
+export function drawDish(ctx, view, P, colors) {
   const { cx, cy, scale } = view;
   const rim = scale * 0.10; // высота выдающегося борта
   const e = arenaEllipse(view);
@@ -114,6 +115,10 @@ export function drawDish(ctx, view, P) {
   g.addColorStop(1, "rgba(255,255,255,0.01)");
   ctx.fillStyle = g;
   ctx.fill();
+  // Биомный тон пола: мягкая подкраска текущего биома.
+  ellipsePath(ctx, view, cx, cy, 1);
+  ctx.fillStyle = withAlpha(colors.floor, 0.05);
+  ctx.fill();
   // Концентрические кольца-«слои» на полу: изометрическая глубина.
   ctx.strokeStyle = "rgba(255,255,255,0.045)";
   ctx.lineWidth = 1;
@@ -134,10 +139,12 @@ export function drawDish(ctx, view, P) {
     ctx.stroke();
   }
   // Неоновая кромка (одноразовая растеризация в слое — shadowBlur не в кадре).
-  ctx.strokeStyle = P.glowA;
+  ctx.beginPath();
+  ellipsePath(ctx, view, cx, cy, 1);
+  ctx.strokeStyle = colors.rim;
   ctx.globalAlpha = 0.55;
   ctx.lineWidth = 2;
-  ctx.shadowColor = P.glowA;
+  ctx.shadowColor = colors.rim;
   ctx.shadowBlur = 10;
   ctx.stroke();
   ctx.shadowBlur = 0;
@@ -243,14 +250,39 @@ function drawBrain(ctx, cx, cy, size, tNow, P, excite, breathe, ringColor, damag
   ctx.restore();
 }
 
-function drawPedestal(ctx, view, game, tNow, P, excite = 0, damage = 0, dt = 0) {
+// Ток энергии по спицам пола: импульсы бегут от борта к ядру. Параметры
+// потока — из статов (focus = скорость, radius = ширина/яркость): покупка
+// стата видна на арене.
+function drawSpokes(ctx, view, game, tNow, colors) {
+  const flow = spokeFlow(game.stats.focus, game.stats.radius);
+  const c = project(view, 0, 0, 0);
+  ctx.lineCap = "round";
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const p1 = project(view, Math.cos(a), Math.sin(a), 0);
+    for (let k = 0; k < 2; k++) {
+      const pos = (tNow * flow.speed + i * 0.137 + k * 0.5) % 1;
+      const r0 = 1 - pos * 0.85; // от борта (1) к постаменту (0.15)
+      const r1 = Math.max(0.15, r0 - 0.07);
+      ctx.beginPath();
+      ctx.moveTo(c.sx + (p1.sx - c.sx) * r0, c.sy + (p1.sy - c.sy) * r0);
+      ctx.lineTo(c.sx + (p1.sx - c.sx) * r1, c.sy + (p1.sy - c.sy) * r1);
+      ctx.strokeStyle = withAlpha(colors.rim, flow.alpha);
+      ctx.lineWidth = flow.width;
+      ctx.stroke();
+    }
+  }
+  ctx.lineCap = "butt";
+}
+
+function drawPedestal(ctx, view, game, tNow, P, excite = 0, damage = 0, dt = 0, colors = null) {
   const { cx, cy, scale } = view;
   const pedH = scale * 0.06;
   const pedR = CORE_RADIUS * 1.5;
   // Красная тревога: клетки на исходе — постамент pulsит danger-цветом.
   const frac = Math.max(0, Math.min(1, game.cells / CELLS_MAX));
   const danger = frac < 0.3;
-  const ringColor = danger ? P.danger : P.glowA;
+  const ringColor = danger ? P.danger : (colors ? colors.ring : P.glowA);
   // Розовое гало мозга на полу арены: мягкое свечение ядра.
   ctx.fillStyle = P.glowB;
   for (const [gr, ga] of [[2.6, 0.025], [1.8, 0.03]]) {
@@ -568,7 +600,7 @@ function drawParticles(ctx, view, fx, P) {
   }
 }
 
-export function drawScene(ctx, view, game, fx, tNow, P) {
+export function drawScene(ctx, view, game, fx, tNow, P, colors) {
   glowBudget = GLOW_CAP;
   // dt и реакция на урон ядра (падение клеток — без новых событий).
   const dt = lastBrainNow < 0 ? 0 : Math.min(0.1, Math.max(0, tNow - lastBrainNow));
@@ -583,7 +615,8 @@ export function drawScene(ctx, view, game, fx, tNow, P) {
   for (const p of fx.particles) if (p.kind === "beam") beams++;
   const excite = Math.min(1, beams / 3);
   drawFireRadius(ctx, view, game, tNow, P);
-  drawPedestal(ctx, view, game, tNow, P, excite, damage, dt);
+  drawSpokes(ctx, view, game, tNow, colors);
+  drawPedestal(ctx, view, game, tNow, P, excite, damage, dt, colors);
   drawDrone(ctx, view, game, P, tNow);
   // Мобы: сортировка по глубине — задние рисуются первыми.
   // Spawn scale-in: время первого кадра каждого id (модульный реестр).

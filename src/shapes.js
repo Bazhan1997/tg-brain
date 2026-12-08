@@ -123,3 +123,13 @@ export const MOB_SHAPES = {
   noise: { kind: "poly", r: 0.095, sides: 4, roundness: 0.3, ry: 0.82, hue: "success", scan: true, bobHz: 2.2 },
   boss: { kind: "star", r: 0.17, spikes: 9, inner: 0.62, ry: 1.0, hue: "gold", spin: 0.35 },
 };
+
+// Ток энергии по спицам пола: статы → параметры потока. focus задаёт
+// скорость импульсов (кругов/с от борта к ядру), radius — ширину и яркость.
+export function spokeFlow(focusLv, radiusLv) {
+  return {
+    speed: 0.25 + focusLv * 0.06,
+    width: 1 + radiusLv * 0.35,
+    alpha: Math.min(0.4, 0.1 + radiusLv * 0.03),
+  };
+}
