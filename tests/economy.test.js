@@ -34,7 +34,7 @@ test("economy: цены статов — база ×1.6^(level-1), округл�
 test("economy: значения статов по уровню", () => {
   assert.equal(statValue("clarity", 1), 5);
   assert.equal(statValue("clarity", 3), 11);
-  assert.ok(Math.abs(statValue("focus", 2) - 1.15) < 1e-9);
+  assert.ok(Math.abs(statValue("focus", 2) - 1.65) < 1e-9);
   assert.ok(Math.abs(statValue("radius", 2) - 0.4) < 1e-9);
 });
 

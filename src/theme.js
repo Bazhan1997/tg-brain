@@ -8,7 +8,7 @@ export const THEME = {
   cells: { name: "нервные клетки" },
   mobs: {
     doom: { emoji: "📱", name: "Doomscrolling", desc: "базовая волна шума" },
-    thought: { emoji: "💭", name: "Навязчивые мысли", desc: "рой: пачками по пять" },
+    thought: { emoji: "💭", name: "Навязчивые мысли", desc: "рой: пачками по три" },
     sloth: { emoji: "🦥", name: "Прокрастинация", desc: "танк: медленно, но больно" },
     noise: { emoji: "📺", name: "Фоновый шум", desc: "лечит других мобов" },
     boss: { emoji: "🌪️", name: "Выгорание", desc: "босс каждой 5-й волны" },

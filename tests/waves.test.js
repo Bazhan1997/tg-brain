@@ -61,7 +61,7 @@ test("waves: босс-волна — ровно один босс + эскорт
   assert.equal(bosses.length, 1);
   assert.equal(bosses[0].at, 0.5);
   // Эскорт-СЛОТЫ считаются по различным at (пачки мысли делят общий at;
-  // джиттер интервала 0.9 > 0.3 исключает совпадение at у разных слотов).
+  // джиттер интервала 0.4 < интервал 1.3 исключает совпадение at у разных слотов).
   const escortAts = new Set(plan.spawns.filter((s) => s.type !== "boss").map((s) => s.at));
   assert.equal(escortAts.size, waveCount(5));
   // скейл: hp и speed каждого моба = база × скейлы волны 5

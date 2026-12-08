@@ -24,7 +24,7 @@ export function statValue(stat, level) {
     case "clarity":
       return 5 + 3 * (level - 1); // урон
     case "focus":
-      return 1 + 0.15 * (level - 1); // выстрелов/сек
+      return 1.5 + 0.15 * (level - 1); // выстрелов/сек
     case "radius":
       return 0.35 + 0.05 * (level - 1); // радиус автоогня
     default:

@@ -87,11 +87,11 @@ test("game: башня стреляет по темпу; килл → золот
   assert.equal(g.mobs[0].id, 2, "пострадал ближайший, а не дальний");
   assert.equal(g.dopamine, 5, "золото за килл doom");
   const cd = g.fireCooldown;
-  assert.ok(cd > 0.9 && cd <= 1.0 + 1e-9, `cooldown ${cd}`);
-  // следующий выстрел не раньше чем через 1/rate = 1 сек
+  assert.ok(cd > 0.6 && cd <= 0.667 + 1e-9, `cooldown ${cd}`);
+  // следующий выстрел не раньше чем через 1/rate ≈ 0.67 сек
   const ev2 = tick(g, 0.5);
   assert.ok(!ev2.some((e) => e.type === "hit"), "выстрел раньше темпа");
-  const ev3 = tick(g, 0.51);
+  const ev3 = tick(g, 0.31);
   assert.ok(ev3.some((e) => e.type === "hit"), "выстрел по темпу не состоялся");
   assert.equal(g.mobs.length, 0);
   assert.equal(g.dopamine, 10);

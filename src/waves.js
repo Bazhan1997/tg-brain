@@ -1,13 +1,15 @@
 // Генератор волн: состав, скейл, расписание спавна. Чистые функции —
 // вся псевдослучайность приходит из переданного rng (детерминизм по сиду).
 
-// Базовые характеристики мобов. boss.hp = doom (10) × 12.
+// Базовые характеристики мобов. boss.hp = doom (5) × 12.
+// Баланс плейтеста: doom умирает с одного выстрела базовой ясности (5),
+// иначе темп спавна физически обгонял урон башни (волны 1–3 = смерть).
 export const MOB_BASE = {
-  doom: { hp: 10, speed: 1.0, coreDmg: 3, gold: 5 },
-  thought: { hp: 4, speed: 1.8, coreDmg: 1, gold: 2 },
+  doom: { hp: 5, speed: 1.0, coreDmg: 3, gold: 5 },
+  thought: { hp: 4, speed: 1.2, coreDmg: 1, gold: 2 },
   sloth: { hp: 30, speed: 0.5, coreDmg: 6, gold: 12 },
   noise: { hp: 8, speed: 0.8, coreDmg: 2, gold: 8 },
-  boss: { hp: 120, speed: 0.6, coreDmg: 15, gold: 60 },
+  boss: { hp: 60, speed: 0.6, coreDmg: 15, gold: 60 },
 };
 
 // Базовая скорость × SPEED_SCALE = единиц арены в секунду (иначе моб
@@ -16,7 +18,7 @@ export const SPEED_SCALE = 0.25;
 
 export const BOSS_EVERY = 5; // босс каждую 5-ю волну
 export const BOSS_SPAWNS_DOOM = 3; // босс при смерти рождает 3 doom
-export const THOUGHT_PACK = 5; // мысли спавнятся пачками по 5
+export const THOUGHT_PACK = 3; // мысли спавнятся пачками по 3 (плейтест: 5 = непроходимая стена для одиночной башни)
 
 // Разблокировки типов мобов по номеру волны.
 export const UNLOCK = { thought: 2, sloth: 4, noise: 6 };
@@ -66,7 +68,7 @@ export function wavePlan(n, rng) {
   for (let i = 0; i < slots; i++) {
     // Босс-волна: первый слот — босс с фиксированным at, остальные — эскорт.
     const type = boss && i === 0 ? "boss" : rng.pick(waveTypes(n));
-    const at = boss && i === 0 ? 0.5 : 0.5 + i * 0.9 + rng.next() * 0.3;
+    const at = boss && i === 0 ? 0.5 : 0.5 + i * 1.3 + rng.next() * 0.4;
     const base = MOB_BASE[type];
 
     if (type === "thought") {
