@@ -243,6 +243,16 @@ function drawMob(ctx, view, m, tNow, P) {
   const size = mobFontSize(m.type, view.scale);
   const bob = Math.sin(tNow * 3 + m.id) * view.scale * 0.02;
   const ground = project(view, m.x, m.y, 0);
+  // Аура босса: золотое свечение на полу под мобом.
+  if (m.type === "boss") {
+    const auraR = size * (0.75 + 0.05 * Math.sin(tNow * 4));
+    ctx.beginPath();
+    ctx.ellipse(ground.sx, ground.sy, auraR, auraR * 0.45, 0, 0, Math.PI * 2);
+    ctx.fillStyle = P.gold;
+    ctx.globalAlpha = 0.10;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   // Тень на полу арены.
   ctx.beginPath();
   ctx.ellipse(ground.sx, ground.sy, size * 0.42, size * 0.42 * 0.45, 0, 0, Math.PI * 2);

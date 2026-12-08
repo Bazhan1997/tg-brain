@@ -119,6 +119,7 @@ export function createRenderer(canvas, themeParams) {
 
   // Тряска экрана — вызывается из main на coreHit.
   let shakeT = 0;
+  let flashT = 0; // белая вспышка очистки волны
   let lastDraw = performance.now();
   const startAt = performance.now(); // интро-полёт арены при загрузке
 
@@ -235,12 +236,22 @@ export function createRenderer(canvas, themeParams) {
     if (game.phase === "draft") drawDraft(ctx, view, game, layout, P, ui);
     if (game.phase === "over") drawGameOver(ctx, view, game, layout, ui, P);
     if (ui.paused) drawPause(ctx, view, P);
+
+    // Белая вспышка очищения волны (поверх всего, быстро гаснет).
+    flashT = Math.max(0, flashT - dt);
+    if (flashT > 0) {
+      ctx.fillStyle = "rgba(255,255,255," + ((flashT / 0.3) * 0.14).toFixed(3) + ")";
+      ctx.fillRect(0, 0, w, h);
+    }
   }
 
   return {
     draw,
     shake() {
       shakeT = 0.3;
+    },
+    flash() {
+      flashT = 0.3;
     },
     palette: P,
   };

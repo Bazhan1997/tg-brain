@@ -86,9 +86,15 @@ function handleEvents(events) {
 let last = performance.now();
 let lastWave = game.wave;
 let bannerAge = -10; // возраст баннера «Волна N», сек
+let lastPhaseMain = game.phase;
 function frame(now) {
   const rawDt = Math.min((now - last) / 1000, 0.1);
   last = now;
+  // Переход в драфт: белая вспышка «волна очищена».
+  if (game.phase !== lastPhaseMain) {
+    if (game.phase === "draft") renderer.flash();
+    lastPhaseMain = game.phase;
+  }
   if (!paused && game.phase === "wave") {
     if (game.wave !== lastWave) {
       lastWave = game.wave;
@@ -119,7 +125,7 @@ function frame(now) {
     seenMobIds = seen;
   }
   fx.update(rawDt);
-  renderer.draw(game, layout, fx, { paused, speed, best, bannerAge, recordBeat });
+  renderer.draw(game, layout, fx, { paused, speed, best, bannerAge, recordBeat, t: now / 1000 });
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
