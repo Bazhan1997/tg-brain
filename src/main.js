@@ -105,6 +105,7 @@ function frame(now) {
     handleEvents(events);
     for (const ev of events) {
       if (ev.type === "coreHit") renderer.shake();
+      if (ev.type === "bossKill") renderer.flash("gold");
     }
     applyEvents(fx, events, game);
     // Порталы спавна: каждый новый id моба — кольцо-портал на обоге;
