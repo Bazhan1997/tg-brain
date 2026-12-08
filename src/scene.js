@@ -146,7 +146,7 @@ function drawFireRadius(ctx, view, game, tNow, P) {
   ctx.globalAlpha = 1;
 }
 
-function drawPedestal(ctx, view, game, tNow, P) {
+function drawPedestal(ctx, view, game, tNow, P, excite = 0) {
   const { cx, cy, scale } = view;
   const pedH = scale * 0.06;
   const pedR = CORE_RADIUS * 1.5;
@@ -154,6 +154,14 @@ function drawPedestal(ctx, view, game, tNow, P) {
   const frac = Math.max(0, Math.min(1, game.cells / CELLS_MAX));
   const danger = frac < 0.3;
   const ringColor = danger ? P.danger : P.glowA;
+  // Розовое гало мозга на полу арены: мягкое свечение ядра.
+  ctx.fillStyle = P.glowB;
+  for (const [gr, ga] of [[2.6, 0.025], [1.8, 0.03]]) {
+    ellipsePath(ctx, view, cx, cy, pedR * gr);
+    ctx.globalAlpha = ga;
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
   // Пульсирующее кольцо свечения.
   const pulse = 0.5 + 0.5 * Math.sin(tNow * (danger ? 5 : 2.4));
   ellipsePath(ctx, view, cx, cy, pedR * (1.25 + 0.15 * pulse));
@@ -185,12 +193,12 @@ function drawPedestal(ctx, view, game, tNow, P) {
   glowOff(ctx);
   ctx.globalAlpha = 1;
   // 🧠 на постаменте: тень-эллипс на вершине + гало через glow-бюджет;
-  // «дыхание» масштабом спрайта.
+  // «дыхание» масштабом спрайта, усиленное стрельбой (excite).
   ellipsePath(ctx, view, cx, cy - pedH * 0.15, CORE_RADIUS * 0.55);
   ctx.fillStyle = "rgba(0,0,0,0.30)";
   ctx.fill();
-  glowOn(ctx, ringColor, 14);
-  const breathe = 1 + 0.05 * Math.sin(tNow * 2.4);
+  glowOn(ctx, ringColor, 14 + excite * 8);
+  const breathe = 1 + (0.05 + excite * 0.04) * Math.sin(tNow * (2.4 + excite * 3));
   drawEmoji(ctx, THEME.brain, cx, cy - pedH * 0.6, scale * 0.2, breathe);
   glowOff(ctx);
 }
@@ -282,7 +290,12 @@ function drawParticles(ctx, view, fx, P) {
       ctx.globalAlpha = alpha;
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      // Вспышка в точке попадания.
+      // Вспышки: у ствола (мозг) и в точке попадания.
+      ctx.beginPath();
+      ctx.arc(a.sx, a.sy, 3 + 4 * alpha, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.globalAlpha = alpha * 0.45;
+      ctx.fill();
       ctx.beginPath();
       ctx.arc(b.sx, b.sy, 2 + 3 * alpha, 0, Math.PI * 2);
       ctx.fillStyle = hue;
@@ -324,8 +337,12 @@ function drawParticles(ctx, view, fx, P) {
 
 export function drawScene(ctx, view, game, fx, tNow, P) {
   glowBudget = GLOW_CAP;
+  // «Возбуждение» мозга: активные лучи усиливают дыхание и гало.
+  let beams = 0;
+  for (const p of fx.particles) if (p.kind === "beam") beams++;
+  const excite = Math.min(1, beams / 3);
   drawFireRadius(ctx, view, game, tNow, P);
-  drawPedestal(ctx, view, game, tNow, P);
+  drawPedestal(ctx, view, game, tNow, P, excite);
   drawDrone(ctx, view, game, P);
   // Мобы: сортировка по глубине — задние рисуются первыми.
   const sorted = [...game.mobs].sort((a, b) => depth(a.x, a.y) - depth(b.x, b.y));
