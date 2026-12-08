@@ -20,6 +20,14 @@ export const WORLD = {
   narrowFloor: 96, // пол зазора узкой колонны, px
 };
 
+// Пикапы усилений: спавн с вероятностью PICKUP_CHANCE на каждой колонне.
+export const PICKUP_TYPES = ["shield", "magnet", "slowmo", "double", "phase"];
+export const PICKUP_CHANCE = 0.35;
+export const PICKUP_R = 14; // радиус отрисовки
+export const COLLECT_R = 30; // радиус сбора (касание с мозгом)
+export const MAGNET_R = 140; // радиус притяжения магнита
+export const MAGNET_SPEED = 220; // px/s притяжения
+
 // Диапазон допустимых центров разрыва gapY при текущем world.
 export function gapRange(world) {
   const half = world.gapH0 / 2;
@@ -47,12 +55,18 @@ function makePipe(w, x) {
   const baseGap = Math.max(w.gapH0 - w.score * WORLD.gapPerScore, WORLD.gapMin);
   const gapH =
     kind === "narrow" ? Math.max(baseGap * WORLD.narrowFactor, WORLD.narrowFloor) : baseGap;
+  // Пикап: шанс всегда тратит rand; тип — только при спавне (порядок фиксирован).
+  if (w.rand() < PICKUP_CHANCE) {
+    const type = PICKUP_TYPES[Math.floor(w.rand() * PICKUP_TYPES.length) % PICKUP_TYPES.length];
+    w.pickups.push({ x: x + WORLD.pipeW / 2, y: gapY, type, taken: false });
+  }
   return { x, gapBase: gapY, gapY, phase, kind, passed: false, gapH };
 }
 
 export function createWorld({ width, height, rand = Math.random }) {
   const w = {
     pipes: [],
+    pickups: [],
     score: 0,
     width,
     height,
@@ -67,8 +81,10 @@ export function createWorld({ width, height, rand = Math.random }) {
   return w;
 }
 
-// Шаг мира. Мутирует world, возвращает события [{ type: "scored" }].
-export function stepWorld(world, birdX, dt) {
+// Шаг мира. Мутирует world, возвращает события
+// [{ type: "scored" } | { type: "picked", pickupType }].
+// bird — { x, y } (позиция мозга для сбора/магнита); opts.magnet — магнит активен.
+export function stepWorld(world, bird, dt, opts = {}) {
   const speed = Math.min(WORLD.speed + world.score * WORLD.speedPerScore, WORLD.speedMax);
   const baseGap = Math.max(world.gapH0 - world.score * WORLD.gapPerScore, WORLD.gapMin);
   const events = [];
@@ -89,6 +105,29 @@ export function stepWorld(world, birdX, dt) {
     }
   }
 
+  // Пикапы: общий скролл, затем магнитное притяжение, затем сбор/чистка.
+  const kept = [];
+  for (const pu of world.pickups) {
+    pu.x -= speed * dt;
+    if (opts.magnet) {
+      const dx = bird.x - pu.x;
+      const dy = bird.y - pu.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0 && dist < MAGNET_R) {
+        const pull = (MAGNET_SPEED * dt) / dist;
+        pu.x += dx * pull;
+        pu.y += dy * pull;
+      }
+    }
+    if (Math.hypot(bird.x - pu.x, bird.y - pu.y) < COLLECT_R) {
+      pu.taken = true;
+      events.push({ type: "picked", pickupType: pu.type });
+      continue;
+    }
+    if (!pu.taken && pu.x + 2 * PICKUP_R >= 0) kept.push(pu);
+  }
+  world.pickups = kept;
+
   const maxX = Math.max(...world.pipes.map((p) => p.x));
   for (const p of world.pipes) {
     if (p.x + WORLD.pipeW < 0) {
@@ -101,7 +140,7 @@ export function stepWorld(world, birdX, dt) {
       p.gapH = fresh.gapH;
       p.passed = false;
     }
-    if (birdX > p.x + WORLD.pipeW && !p.passed) {
+    if (bird.x > p.x + WORLD.pipeW && !p.passed) {
       p.passed = true;
       world.score++;
       events.push({ type: "scored" });
