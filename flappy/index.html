@@ -22,6 +22,8 @@
 </head>
 <body>
   <canvas id="game"></canvas>
-  <script type="module" src="src/main.js"></script>
+  <!-- ?v=N — cache-busting: повышать при каждом деплое, иначе вебвью Telegram
+       до 10 минут (max-age=600 Pages) держит старые модули -->
+  <script type="module" src="src/main.js?v=2"></script>
 </body>
 </html>

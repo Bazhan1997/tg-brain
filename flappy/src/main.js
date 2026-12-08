@@ -1,8 +1,8 @@
 // «Импульс» — браузерная оболочка: rAF-цикл, dpr-масштаб, ввод, рекорд, тема.
 // Игровая логика — в чистых модулях physics/world/collision/game.
 
-import { createGame, tap, tick, setBounds } from "./game.js";
-import { draw } from "./render.js";
+import { createGame, tap, tick, setBounds } from "./game.js?v=2";
+import { draw } from "./render.js?v=2";
 
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
