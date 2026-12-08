@@ -23,6 +23,9 @@ import {
   dronePosition,
   slowFactor,
   healTick,
+  HITSTOP_MOB_MS,
+  HITSTOP_BOSS_MS,
+  hitstopFor,
 } from "../src/combat.js";
 
 function mob(overrides = {}) {
@@ -39,6 +42,23 @@ test("combat: targetsInRadius фильтрует; nearestToCenter — ближа
   assert.equal(nearestToCenter([near, mid, far], 0, 0, 0.35).id, 1);
   assert.equal(nearestToCenter([far], 0, 0, 0.35), null);
   assert.equal(nearestToCenter([], 0, 0, 0.35), null);
+});
+
+test("combat: hitstopFor — 35 мс моб, 60 мс босс по ближайшему к точке удара", () => {
+  const doom = mob({ id: 1, x: 0.5, y: 0 });
+  const boss = mob({ id: 2, type: "boss", x: 0.55, y: 0 });
+  // Босс дальше доорма — берём ближайшего (доорма): 35 мс.
+  assert.equal(hitstopFor([doom, boss], 0.5, 0), HITSTOP_MOB_MS);
+  // Босс ближайший — 60 мс.
+  assert.equal(hitstopFor([doom, boss], 0.55, 0), HITSTOP_BOSS_MS);
+  // Никого в радиусе 0.15 — дефолт 35 мс (летальный удар: цель уже удалена).
+  assert.equal(hitstopFor([mob({ id: 3, x: 0.9, y: 0.9 })], 0, 0), HITSTOP_MOB_MS);
+  assert.equal(hitstopFor([], 0, 0), HITSTOP_MOB_MS);
+  // Граница радиуса включительно: точно 0.15 считается.
+  const edge = mob({ id: 4, type: "boss", x: 0.15, y: 0 });
+  assert.equal(hitstopFor([edge], 0, 0), HITSTOP_BOSS_MS);
+  assert.equal(HITSTOP_MOB_MS, 35);
+  assert.equal(HITSTOP_BOSS_MS, 60);
 });
 
 test("combat: rollHit — базовый урон, guaranteed крит ×3, частота ~15%", () => {

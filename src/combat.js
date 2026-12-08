@@ -96,3 +96,25 @@ export function healTick(mobs, healerMob, dt, rate) {
   }
   return healed;
 }
+
+// Хит-стоп (джус): длительность заморозки тика после удара, мс. Событие тика
+// типа не несёт (контракт не расширяем) — босс определяется ближайшим мобом
+// к точке удара в радиусе 0.15; летальный удар (цель уже удалена) — дефолт.
+export const HITSTOP_MOB_MS = 35;
+export const HITSTOP_BOSS_MS = 60;
+const HITSTOP_RADIUS_SQ = 0.15 * 0.15;
+
+export function hitstopFor(mobs, x, y) {
+  let nearest = null;
+  let bestD = HITSTOP_RADIUS_SQ;
+  for (const m of mobs) {
+    const dx = m.x - x;
+    const dy = m.y - y;
+    const d = dx * dx + dy * dy;
+    if (d <= bestD) {
+      bestD = d;
+      nearest = m;
+    }
+  }
+  return nearest && nearest.type === "boss" ? HITSTOP_BOSS_MS : HITSTOP_MOB_MS;
+}

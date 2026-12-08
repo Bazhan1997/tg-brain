@@ -3,14 +3,14 @@
 // tests/shapes.test.js. Нормализованные координаты мозга: x,y ∈ [-1, 1],
 // y вниз (как в canvas).
 
-// hex "#rrggbb" → "rgba(r,g,b,a)"; alpha зажимается в [0, 1].
+// hex "#rrggbb" (или без #) → "rgba(r,g,b,a)"; alpha зажимается в [0, 1];
+// не-hex — безопасный белый (та же политика, что hexA в render.js).
 export function withAlpha(hex, a) {
-  const h = hex.replace("#", "");
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
   const al = Math.max(0, Math.min(1, a));
-  return `rgba(${r},${g},${b},${al})`;
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return `rgba(255,255,255,${al})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${al})`;
 }
 
 // Кубическая кривая Безье: n отрезков → n+1 точек (включая концы).

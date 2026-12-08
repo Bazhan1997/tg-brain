@@ -2,6 +2,7 @@
 // Игровая логика — в game.js/combat.js/...; здесь только браузерные API.
 
 import { THEME } from "./theme.js";
+import { hitstopFor } from "./combat.js";
 import { createRenderer } from "./render.js";
 import { createFx, applyEvents } from "./fx.js";
 import { layoutFor, hitZone } from "./input.js";
@@ -111,23 +112,8 @@ function frame(now) {
       if (ev.type === "coreHit") renderer.shake();
       if (ev.type === "bossKill") renderer.flash("gold");
       if (ev.type === "hit") {
-        // Хит-стоп градуированный: 35мс моб / 60мс босс. В событии нет типа
-        // (контракт не расширяем) — ближайший моб находится по координатам.
-        let nearest = null;
-        let bestD = 0.0225; // 0.15²
-        for (const m of game.mobs) {
-          const dx = m.x - ev.x;
-          const dy = m.y - ev.y;
-          const d = dx * dx + dy * dy;
-          if (d <= bestD) {
-            bestD = d;
-            nearest = m;
-          }
-        }
-        hitstopUntil = Math.max(
-          hitstopUntil,
-          now + (nearest && nearest.type === "boss" ? 60 : 35)
-        );
+        // Хит-стоп градуированный: 35мс моб / 60мс босс (hitstopFor — combat.js).
+        hitstopUntil = Math.max(hitstopUntil, now + hitstopFor(game.mobs, ev.x, ev.y));
       }
     }
     applyEvents(fx, events, game);

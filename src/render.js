@@ -266,14 +266,13 @@ export function createRenderer(canvas, themeParams) {
       ctx.translate(-view.cx, -view.cy);
       ctx.globalAlpha = ease;
     }
+    // Перф-гейт считается раз в кадр (perf.js): тир нужен и внутри трансформа.
+    const tier = perfStep(gate, dt > 0 ? 1 / dt : 60, dt);
+
     ctx.drawImage(dishCanvas, 0, 0, w, h);
     drawScene(ctx, view, game, fx, t, P, colors);
-    ctx.globalAlpha = 1;
-    ctx.restore(); // конец тряски
-
-    // Джус-тиры: аддитивные спрайты на концах лучей (тир>=1), даунсэмпл-bloom
-    // всей сцены (тир 2). Блюр — до UI, чтобы текст не светился.
-    const tier = perfStep(gate, dt > 0 ? 1 / dt : 60, dt);
+    // Джус-тир: аддитивные спрайты на концах лучей (тир>=1) — ВНУТРИ трансформа
+    // сцены, чтобы совмещаться с лучами при тряске и интро-масштабе.
     if (tier >= 1) {
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
@@ -291,9 +290,13 @@ export function createRenderer(canvas, themeParams) {
           sz
         );
       }
-      ctx.globalAlpha = 1;
       ctx.restore();
     }
+    ctx.globalAlpha = 1;
+    ctx.restore(); // конец тряски
+
+    // Даунсэмпл-bloom всей сцены (тир 2): после restore, до UI — чтобы текст
+    // не светился.
     if (tier >= 2) {
       const bw = Math.max(1, Math.round(canvas.width / 4));
       const bh = Math.max(1, Math.round(canvas.height / 4));

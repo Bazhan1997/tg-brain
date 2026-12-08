@@ -23,6 +23,11 @@ test("shapes: withAlpha — alpha зажимается в [0,1]", () => {
   assert.equal(withAlpha("#ff5470", -1), "rgba(255,84,112,0)");
 });
 
+test("shapes: withAlpha — не-hex безопасный белый (как hexA в render.js)", () => {
+  assert.equal(withAlpha("rgb(1,2,3)", 0.5), "rgba(255,255,255,0.5)");
+  assert.equal(withAlpha("red", 1), "rgba(255,255,255,1)");
+});
+
 test("shapes: cubicPoints — концы и середина кубической кривой Безье", () => {
   const pts = cubicPoints([0, 0], [1, 0], [0, 1], [1, 1], 4);
   assert.equal(pts.length, 5);
