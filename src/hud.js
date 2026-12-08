@@ -156,6 +156,23 @@ export function drawHud(ctx, view, game, layout, ui, P) {
     layout.speed.x + layout.speed.w / 2,
     layout.speed.y + layout.speed.h / 2
   );
+
+  // Баннер волны: появляется на старте волны, затемняет за 1.8 сек.
+  const age = ui.bannerAge ?? -10;
+  if (age >= 0 && age < 1.8) {
+    const a = Math.min(age / 0.25, 1) * Math.min(Math.max(1.8 - age, 0) / 0.5, 1);
+    const pop = 1 + 0.12 * Math.max(0, 1 - age / 0.25);
+    ctx.globalAlpha = a;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "700 " + Math.round(26 * pop) + "px system-ui, sans-serif";
+    ctx.fillStyle = P.text;
+    ctx.shadowColor = P.glowA;
+    ctx.shadowBlur = 12;
+    ctx.fillText("🌊 Волна " + game.wave, view.w / 2, view.h * 0.3);
+    ctx.shadowBlur = 0;
+    ctx.globalAlpha = 1;
+  }
 }
 
 function drawIconButton(ctx, P, z, emoji) {
@@ -221,14 +238,23 @@ export function drawGameOver(ctx, view, game, layout, ui, P) {
   ctx.fillRect(0, 0, view.w, view.h);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
+  const isRecord = ui.recordBeat === true;
   ctx.font = "700 20px system-ui, sans-serif";
   ctx.fillStyle = P.text;
   ctx.fillText("💀 Мозг пал", view.w / 2, layout.restart.y - 90);
   ctx.font = "600 14px system-ui, sans-serif";
   ctx.fillText("Ты продержался(ась) " + game.wave + " волн", view.w / 2, layout.restart.y - 56);
   ctx.font = "400 13px system-ui, sans-serif";
-  ctx.fillStyle = P.gold;
-  ctx.fillText("🏆 Рекорд: " + (ui.best ?? game.wave) + " волн", view.w / 2, layout.restart.y - 30);
+  if (isRecord) {
+    ctx.fillStyle = P.gold;
+    ctx.shadowColor = P.gold;
+    ctx.shadowBlur = 10;
+    ctx.fillText("🎉 Новый рекорд: " + game.wave + " волн", view.w / 2, layout.restart.y - 30);
+    ctx.shadowBlur = 0;
+  } else {
+    ctx.fillStyle = P.gold;
+    ctx.fillText("🏆 Рекорд: " + (ui.best ?? game.wave) + " волн", view.w / 2, layout.restart.y - 30);
+  }
 
   drawButton(ctx, P, layout.restart, "🔄 Заново", P.accent);
   drawButton(ctx, P, layout.share, "📤 Поделиться", P.hint);

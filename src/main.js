@@ -30,6 +30,7 @@ function hapticNotify(type) {
 // --- Состояние. ---
 let game = null;
 let best = 0;
+let recordBeat = false; // «новый рекорд» для оверлея game over
 try {
   best = decodeBest(localStorage.getItem(BEST_KEY)) ?? 0;
   const saved = decodeSave(localStorage.getItem(SAVE_KEY));
@@ -61,6 +62,9 @@ function saveGame() {
   } catch {}
 }
 function finishRun() {
+  // Флаг «новый рекорд» для оверлея: волна beaten сохранённый рекорд.
+  const prevBest = Math.max(best, decodeBest(localStorage.getItem(BEST_KEY)) ?? 0);
+  recordBeat = game.wave > prevBest && game.wave > 1;
   try {
     best = Math.max(best, decodeBest(localStorage.getItem(BEST_KEY)) ?? 0, game.wave);
     localStorage.setItem(BEST_KEY, encodeBest(best));
@@ -115,7 +119,7 @@ function frame(now) {
     seenMobIds = seen;
   }
   fx.update(rawDt);
-  renderer.draw(game, layout, fx, { paused, speed, best, bannerAge });
+  renderer.draw(game, layout, fx, { paused, speed, best, bannerAge, recordBeat });
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -197,6 +201,7 @@ function handleZone(zone) {
       seenMobIds = new Set();
       lastWave = game.wave;
       bannerAge = 0; // баннер «Волна 1» сразу на рестарте
+      recordBeat = false;
       paused = false;
     } else if (zone === "share") {
       share();

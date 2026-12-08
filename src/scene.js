@@ -173,7 +173,11 @@ function drawPedestal(ctx, view, game, tNow, P) {
   ctx.stroke();
   glowOff(ctx);
   ctx.globalAlpha = 1;
-  // 🧠 на постаменте: гало через glow-бюджет; «дыхание» масштабом спрайта.
+  // 🧠 на постаменте: тень-эллипс на вершине + гало через glow-бюджет;
+  // «дыхание» масштабом спрайта.
+  ellipsePath(ctx, view, cx, cy - pedH * 0.15, CORE_RADIUS * 0.55);
+  ctx.fillStyle = "rgba(0,0,0,0.30)";
+  ctx.fill();
   glowOn(ctx, ringColor, 14);
   const breathe = 1 + 0.05 * Math.sin(tNow * 2.4);
   drawEmoji(ctx, THEME.brain, cx, cy - pedH * 0.6, scale * 0.2, breathe);
