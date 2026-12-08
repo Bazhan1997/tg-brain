@@ -7,6 +7,16 @@ import { draw } from "./render.js";
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 
+// Telegram Mini App: спрятать спиннер и развернуть на весь экран.
+// ВАЖНО: фон игры всегда тёмный (неон-вселенная «Импульса») — тему
+// Telegram (themeParams.bg_color) НЕ подхватываем: при светлой теме
+// клиента игра становилась белоснежной (баг 2026-12-08).
+const tg = window.Telegram?.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+}
+
 const BEST_KEY = "flappy_best_v1";
 const PULSE_MS = 150;
 const TRAIL_MAX = 8;
@@ -37,11 +47,7 @@ let game = createGame({ width: 1, height: 1, rand: Math.random });
 let trail = [];
 let pulseStart = -Infinity;
 
-// Тема Telegram (если игра открыта как Mini App): фон из themeParams.
-function themeBg() {
-  const tp = window.Telegram?.WebApp?.themeParams;
-  return tp && tp.bg_color ? `#${tp.bg_color}` : null;
-}
+// Тема Telegram не используется: палитра игры фиксированная (см. ready/expand выше).
 
 function resize() {
   cssW = canvas.clientWidth;
@@ -111,7 +117,7 @@ function frame(now) {
   }
 
   const pulse = Math.max(0, 1 - (now - pulseStart) / PULSE_MS);
-  draw(ctx, game, { w: cssW, h: cssH, pulse, trail, best, dots, bg: themeBg() });
+  draw(ctx, game, { w: cssW, h: cssH, pulse, trail, best, dots });
 
   requestAnimationFrame(frame);
 }

@@ -24,17 +24,12 @@ function roundRectPath(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawBackground(ctx, w, h, dots, bg) {
-  if (bg) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-  } else {
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, "#0a0e1c");
-    grad.addColorStop(1, "#141b30");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-  }
+function drawBackground(ctx, w, h, dots) {
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, "#0a0e1c");
+  grad.addColorStop(1, "#141b30");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
   for (const p of dots) {
     ctx.fillStyle = `rgba(77, 215, 230, ${p.a})`;
     ctx.beginPath();
@@ -160,8 +155,8 @@ function drawHud(ctx, g, w, pulse, best) {
   ctx.textAlign = "start";
 }
 
-export function draw(ctx, g, { w, h, pulse = 0, trail = [], best = 0, dots = [], bg = null }) {
-  drawBackground(ctx, w, h, dots, bg);
+export function draw(ctx, g, { w, h, pulse = 0, trail = [], best = 0, dots = [] }) {
+  drawBackground(ctx, w, h, dots);
   drawPipes(ctx, g, WORLD.pipeW);
   drawBrain(ctx, g, trail);
   drawHud(ctx, g, w, pulse, best);
